@@ -556,7 +556,9 @@ def _schedule_startup() -> None:
 
 def _check_one(sub: Subscription, transport: Transport) -> CheckOutcome:
     try:
-        return fetch_deck(sub.base_url, etag=sub.etag, transport=transport)
+        return fetch_deck(
+            sub.base_url, etag=sub.etag, purpose="check", transport=transport
+        )
     except SourceError as exc:
         return exc
 
@@ -653,7 +655,9 @@ Fetched = tuple[Subscription, FetchedDeck | str]
 def _fetch_for_review(sub: Subscription, transport: Transport) -> Fetched:
     """Download deck.json (no collection needed); an error becomes its code."""
     try:
-        fetched = fetch_deck(sub.base_url, etag=None, transport=transport)
+        fetched = fetch_deck(
+            sub.base_url, etag=None, purpose="update", transport=transport
+        )
     except SourceError as exc:
         return sub, exc.code
     return sub, ("http_error" if fetched is None else fetched)
@@ -1428,7 +1432,9 @@ class AddDialog(QDialog):
         transport = _transport(self._epoch)
 
         def fetch() -> FetchedDeck:
-            fetched = fetch_deck(base_url, etag=None, transport=transport)
+            fetched = fetch_deck(
+                base_url, etag=None, purpose="install", transport=transport
+            )
             if fetched is None:
                 raise SourceError("http_error", "unexpected 304 without ETag")
             return fetched
@@ -1672,7 +1678,9 @@ def _fetch_follow(follow: RemoteFollow, transport: Transport) -> FollowFetch:
     if source.kind != "base":
         return "skip"
     try:
-        fetched = fetch_deck(source.url, etag=None, transport=transport)
+        fetched = fetch_deck(
+            source.url, etag=None, purpose="install", transport=transport
+        )
     except SourceError:
         return "retry"
     return "retry" if fetched is None else (source, fetched)
