@@ -430,6 +430,87 @@ def test_start_review_of_an_install_never_counts_an_update(
     assert [h["X-Engrami-Fetch"] for h in sent] == ["apply"]
 
 
+def test_review_remembers_the_version_its_purpose_was_based_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """v2 offered and deferred, v3 published, no check due: v3 still counts once."""
+    seen: list[str] = []
+    stored: list[Subscription] = []
+    queries: list[object] = []
+
+    class OneShotQuery:
+        def __init__(
+            self,
+            *,
+            parent: object,
+            op: Callable[[object], object],
+            success: Callable[[object], None],
+        ) -> None:
+            del parent
+            self.op: Callable[[object], object] = op
+            self.success: Callable[[object], None] = success
+
+        def failure(self, _f: object) -> OneShotQuery:
+            return self
+
+        def without_collection(self) -> OneShotQuery:
+            return self
+
+        def run_in_background(self) -> None:
+            queries.append(self)
+            if len(queries) == 1:  # the fetch; the plan query never runs
+                self.success(self.op(None))
+
+    def fake_fetch(
+        base_url: str, *, etag: str | None, purpose: str, transport: object
+    ) -> FetchedDeck:
+        del base_url, etag, transport
+        seen.append(purpose)
+        deck = build_deck()
+        deck["deck"]["version"] = "v3"
+        return FetchedDeck(deck, None)
+
+    def update(sub_id: str, change: Callable[[Subscription], Subscription]) -> None:
+        del sub_id
+        stored.append(change(sub))
+
+    def stale(epoch: int, collection: object) -> bool:
+        del epoch, collection
+        return False
+
+    def set_busy(busy: bool) -> None:
+        del busy
+
+    def make_transport(epoch: int) -> Callable[[str, dict[str, str], int], Response]:
+        del epoch
+        return _recording()[1]
+
+    sub = _sub(installed_version="v1", available_version="v2", offered_version="v2")
+    monkeypatch.setattr(ui, "QueryOp", OneShotQuery)
+    monkeypatch.setattr(ui, "fetch_deck", fake_fetch)
+    monkeypatch.setattr(ui, "_update_subscription", update)
+    monkeypatch.setattr(ui, "_collection", lambda: object())
+    monkeypatch.setattr(ui, "_busy", False)
+    monkeypatch.setattr(ui, "_set_busy", set_busy)
+    monkeypatch.setattr(ui, "_transport", make_transport)
+    monkeypatch.setattr(ui, "_parent", lambda: None)
+    monkeypatch.setattr(ui, "_stale", stale)
+    ui._start_review([sub], progress=False)  # pyright: ignore[reportPrivateUsage]
+    assert seen == ["apply"]  # v2 was offered already
+    assert stored == []  # nothing to change
+    # A first offer: sent as update, and planned() keeps v2 (not the fetched v3).
+    monkeypatch.setattr(ui, "_busy", False)
+    queries.clear()
+    first = _sub(installed_version="v1", available_version="v2")
+    ui._start_review([first], progress=False)  # pyright: ignore[reportPrivateUsage]
+    assert seen == ["apply", "update"]
+    assert [s.offered_version for s in stored] == ["v2"]
+    # planned() ran _remember_offer: the version the purpose was based on is kept.
+    # The next check sees v3: it is a new version, counted once as an update.
+    after = replace(sub, available_version="v3")
+    assert ui._review_purpose(after, install=False) == "update"  # pyright: ignore[reportPrivateUsage]
+
+
 def test_fetch_follow_sends_install() -> None:
     sent, transport = _recording()
     follow = RemoteFollow(
