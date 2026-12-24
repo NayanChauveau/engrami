@@ -686,10 +686,14 @@ def _fetch_for_review(
     return sub, ("http_error" if fetched is None else fetched)
 
 
-def _remember_offer(sub: Subscription, fetched: FetchedDeck) -> None:
-    """Keep the version a review fetched, so it is counted as an update once."""
-    version = fetched.deck["deck"]["version"]
-    if version != sub.offered_version:
+def _remember_offer(sub: Subscription) -> None:
+    """Keep the version the review's purpose was based on (the last seen one).
+
+    Not the fetched version: a newer one the check has not seen yet must still
+    be counted as an update when the next check finds it.
+    """
+    version = sub.available_version
+    if version is not None and version != sub.offered_version:
         _update_subscription(sub.id, lambda s: replace(s, offered_version=version))
 
 
@@ -743,7 +747,7 @@ def _start_review(
             return
         for sub, got in fetched:
             if not isinstance(got, str):
-                _remember_offer(sub, got)
+                _remember_offer(sub)
         QueryOp(
             parent=_parent(),
             op=lambda col: [_plan_review(col, item) for item in fetched],
