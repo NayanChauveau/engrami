@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from engrami.format import CompiledDeck
 
 from engrami_addon import engine, ui
@@ -349,9 +350,84 @@ def test_check_one_sends_check_with_etag() -> None:
 
 def test_fetch_for_review_sends_update() -> None:
     sent, transport = _recording()
-    _ = ui._fetch_for_review(_sub(), transport)  # pyright: ignore[reportPrivateUsage]
+    sub = _sub(installed_version="v1", available_version="v2")
+    _ = ui._fetch_for_review(sub, transport)  # pyright: ignore[reportPrivateUsage]
     assert sent[0]["X-Engrami-Fetch"] == "update"
     assert "If-None-Match" not in sent[0]
+
+
+def test_fetch_for_review_of_an_install_sends_apply() -> None:
+    sent, transport = _recording()
+    _ = ui._fetch_for_review(_sub(), transport, install=True)  # pyright: ignore[reportPrivateUsage]
+    assert sent[0]["X-Engrami-Fetch"] == "apply"
+
+
+def test_review_purpose_counts_a_version_once() -> None:
+    purpose = ui._review_purpose  # pyright: ignore[reportPrivateUsage]
+    first = _sub(installed_version="v1", available_version="v2")
+    assert purpose(first, install=False) == "update"
+    # Offered already (e.g. deferred, then Anki restarted): not an update again.
+    again = replace(first, offered_version="v2")
+    assert purpose(again, install=False) == "apply"
+    # A newer version on the server is a new update.
+    newer = replace(again, available_version="v3")
+    assert purpose(newer, install=False) == "update"
+    # An install is counted by its install fetch; so is a never-installed apply.
+    assert purpose(first, install=True) == "apply"
+    assert purpose(_sub(available_version="v2"), install=False) == "apply"
+
+
+def test_start_review_of_an_install_never_counts_an_update(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent, transport = _recording()
+
+    class SyncQuery:
+        def __init__(
+            self,
+            *,
+            parent: object,
+            op: Callable[[object], object],
+            success: Callable[[object], None],
+        ) -> None:
+            del parent
+            self.op: Callable[[object], object] = op
+            self.success: Callable[[object], None] = success
+
+        def failure(self, _f: object) -> SyncQuery:
+            return self
+
+        def without_collection(self) -> SyncQuery:
+            return self
+
+        def with_progress(self) -> SyncQuery:
+            return self
+
+        def run_in_background(self) -> None:
+            self.success(self.op(None))
+
+    monkeypatch.setattr(ui, "QueryOp", SyncQuery)
+
+    def set_busy(busy: bool) -> None:
+        del busy
+
+    def make_transport(epoch: int) -> Callable[[str, dict[str, str], int], Response]:
+        del epoch
+        return transport
+
+    def stale(epoch: int, collection: object) -> bool:
+        del epoch, collection
+        return True  # stop after the fetch
+
+    monkeypatch.setattr(ui, "_collection", lambda: object())
+    monkeypatch.setattr(ui, "_busy", False)
+    monkeypatch.setattr(ui, "_set_busy", set_busy)
+    monkeypatch.setattr(ui, "_transport", make_transport)
+    monkeypatch.setattr(ui, "_parent", lambda: None)
+    monkeypatch.setattr(ui, "_stale", stale)
+    sub = _sub(installed_version="v1", available_version="v2")
+    ui._start_review([sub], progress=False, install=True)  # pyright: ignore[reportPrivateUsage]
+    assert [h["X-Engrami-Fetch"] for h in sent] == ["apply"]
 
 
 def test_fetch_follow_sends_install() -> None:
