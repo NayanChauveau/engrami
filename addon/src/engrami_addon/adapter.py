@@ -866,7 +866,7 @@ def download_update(sub: Subscription, *, transport: Transport) -> Download:
     Needs no collection, so it runs in the background while Anki stays usable.
     Raises `SourceError` on any download failure; nothing is written.
     """
-    fetched = fetch_deck(sub.base_url, etag=None, transport=transport)
+    fetched = fetch_deck(sub.base_url, etag=None, purpose="apply", transport=transport)
     if fetched is None:
         raise SourceError("http_error", "unexpected 304 without ETag")
     media = tuple(

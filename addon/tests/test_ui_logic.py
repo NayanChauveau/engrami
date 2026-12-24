@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from engrami.format import CompiledDeck
 
 from engrami_addon import engine, ui
-from engrami_addon.sources import FetchedDeck, SourceError, parse_source
+from engrami_addon.follow_sync import RemoteFollow
+from engrami_addon.sources import FetchedDeck, Response, SourceError, parse_source
 from engrami_addon.store import Subscription
 from tests.conftest import build_deck
 
@@ -323,3 +325,43 @@ def test_conflicts_are_not_listed_again_among_skipped_notes() -> None:
     # g1 is a conflict, g2 was deleted by the user.
     assert [s.guid for s in review.plan.skipped] == ["g1", "g2"]
     assert [s.guid for s in ui.other_skipped(review.plan)] == ["g2"]
+
+
+def _recording() -> tuple[
+    list[dict[str, str]], Callable[[str, dict[str, str], int], Response]
+]:
+    sent: list[dict[str, str]] = []
+
+    def transport(url: str, headers: dict[str, str], max_bytes: int) -> Response:
+        del url, max_bytes
+        sent.append(headers)
+        return Response(304, {}, b"")
+
+    return sent, transport
+
+
+def test_check_one_sends_check_with_etag() -> None:
+    sent, transport = _recording()
+    assert ui._check_one(_sub(etag='"e"'), transport) is None  # pyright: ignore[reportPrivateUsage]
+    assert sent[0]["X-Engrami-Fetch"] == "check"
+    assert sent[0]["If-None-Match"] == '"e"'
+
+
+def test_fetch_for_review_sends_update() -> None:
+    sent, transport = _recording()
+    _ = ui._fetch_for_review(_sub(), transport)  # pyright: ignore[reportPrivateUsage]
+    assert sent[0]["X-Engrami-Fetch"] == "update"
+    assert "If-None-Match" not in sent[0]
+
+
+def test_fetch_follow_sends_install() -> None:
+    sent, transport = _recording()
+    follow = RemoteFollow(
+        address="https://example.test/en/",
+        deck_id="d",
+        edition="en",
+        name="D",
+        state="available",
+    )
+    _ = ui._fetch_follow(follow, transport)  # pyright: ignore[reportPrivateUsage]
+    assert sent[0]["X-Engrami-Fetch"] == "install"

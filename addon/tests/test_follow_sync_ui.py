@@ -15,10 +15,10 @@ from urllib.parse import urlsplit
 import pytest
 from aqt.qt import QApplication
 
-from engrami_addon import account, strings, ui
+from engrami_addon import account, sources, strings, ui
 from engrami_addon.follow_store import FollowState, FollowStore
 from engrami_addon.follow_sync import RemoteFollow
-from engrami_addon.sources import FetchedDeck, SourceError, parse_source
+from engrami_addon.sources import FetchedDeck, Response, SourceError, parse_source
 from engrami_addon.store import (
     Catalog,
     Subscription,
@@ -89,6 +89,7 @@ class Env:
     notices: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     fetched: list[str] = field(default_factory=list)
+    purposes: list[str] = field(default_factory=list)
     timers: list[tuple[int, Callable[[], None]]] = field(default_factory=list)
 
     @property
@@ -157,9 +158,10 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, qt_app: QApplication) -
         delete_follow(hub, token, address, transport)
 
     def fake_fetch(
-        base_url: str, *, etag: str | None, transport: object
+        base_url: str, *, etag: str | None, purpose: str, transport: object
     ) -> FetchedDeck:
         del etag, transport
+        e.purposes.append(purpose)
         e.fetched.append(base_url)
         deck = build_deck()
         deck["deck"]["id"] = base_url.rstrip("/").split("/")[-2]
@@ -218,6 +220,7 @@ def test_identity_check_then_sync_installs_new_follows_in_one_review(env: Env) -
     assert [c[0] for c in env.calls] == ["GET /api/anki/me", "GET /api/anki/follows"]
     assert "If-None-Match" not in env.calls[1][1]
     assert env.fetched == [A, B]
+    assert env.purposes == ["install", "install"]
     assert len(env.reviews) == 1
     subs, progress, install = env.reviews[0]
     assert [s.source_url for s in subs] == [A, B] and progress and install
@@ -308,8 +311,10 @@ def test_network_error_is_silent_unless_manual(env: Env) -> None:
 def test_failed_download_keeps_the_revision_empty_for_a_retry(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(base_url: str, *, etag: str | None, transport: object) -> None:
-        del base_url, etag, transport
+    def broken(
+        base_url: str, *, etag: str | None, purpose: str, transport: object
+    ) -> None:
+        del base_url, etag, purpose, transport
         raise SourceError("http_error", "offline")
 
     monkeypatch.setattr(ui, "fetch_deck", broken)
@@ -529,6 +534,30 @@ def test_adding_a_hub_deck_again_cancels_its_pending_unfollow(
         assert set(env.follows.load(HUB).pending) == {B}
     finally:
         dialog.deleteLater()
+
+
+def test_fetch_and_add_sends_install(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    del env
+    sent: list[tuple[str, dict[str, str]]] = []
+
+    def transport(url: str, headers: dict[str, str], max_bytes: int) -> Response:
+        del max_bytes
+        sent.append((url, headers))
+        return Response(200, {}, json.dumps(build_deck()).encode())
+
+    monkeypatch.setattr(ui, "fetch_deck", sources.fetch_deck)
+    monkeypatch.setattr(ui, "urllib_transport", transport)
+    dialog = ui.AddDialog(None)  # pyright: ignore[reportArgumentType]
+
+    def run_now(op: Callable[[], object], success: Callable[[object], None]) -> None:
+        success(op())
+
+    monkeypatch.setattr(dialog, "_run", run_now)
+    try:
+        dialog._fetch_and_add(parse_source(A), A)
+    finally:
+        dialog.deleteLater()
+    assert [h["X-Engrami-Fetch"] for _, h in sent] == ["install"]
 
 
 def test_startup_check_retries_while_busy_then_runs(
