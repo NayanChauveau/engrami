@@ -91,6 +91,7 @@ from .follow_sync import (
 )
 from .sources import (
     FetchedDeck,
+    FetchPurpose,
     IndexEdition,
     Response,
     Source,
@@ -652,15 +653,44 @@ def _offer_updates() -> None:
 Fetched = tuple[Subscription, FetchedDeck | str]
 
 
-def _fetch_for_review(sub: Subscription, transport: Transport) -> Fetched:
+def _review_purpose(sub: Subscription, *, install: bool) -> FetchPurpose:
+    """What the hub counts for a review's download.
+
+    An install was counted by its install fetch, as was a deck never installed;
+    an update is counted once per remote version, so a deferred one is not
+    counted again at each Anki start.
+    """
+    if install or sub.installed_version is None:
+        return "apply"
+    if (
+        sub.available_version is not None
+        and sub.offered_version == sub.available_version
+    ):
+        return "apply"
+    return "update"
+
+
+def _fetch_for_review(
+    sub: Subscription, transport: Transport, *, install: bool = False
+) -> Fetched:
     """Download deck.json (no collection needed); an error becomes its code."""
     try:
         fetched = fetch_deck(
-            sub.base_url, etag=None, purpose="update", transport=transport
+            sub.base_url,
+            etag=None,
+            purpose=_review_purpose(sub, install=install),
+            transport=transport,
         )
     except SourceError as exc:
         return sub, exc.code
     return sub, ("http_error" if fetched is None else fetched)
+
+
+def _remember_offer(sub: Subscription, fetched: FetchedDeck) -> None:
+    """Keep the version a review fetched, so it is counted as an update once."""
+    version = fetched.deck["deck"]["version"]
+    if version != sub.offered_version:
+        _update_subscription(sub.id, lambda s: replace(s, offered_version=version))
 
 
 def _plan_review(col: Collection, item: Fetched) -> Review:
@@ -711,6 +741,9 @@ def _start_review(
     def planned(fetched: list[Fetched]) -> None:
         if _stale(epoch, collection):
             return
+        for sub, got in fetched:
+            if not isinstance(got, str):
+                _remember_offer(sub, got)
         QueryOp(
             parent=_parent(),
             op=lambda col: [_plan_review(col, item) for item in fetched],
@@ -720,7 +753,9 @@ def _start_review(
     # The network part runs without the collection, so Anki is not blocked on it.
     query = QueryOp(
         parent=_parent(),
-        op=lambda _col: [_fetch_for_review(s, transport) for s in subs],
+        op=lambda _col: [
+            _fetch_for_review(s, transport, install=install) for s in subs
+        ],
         success=_guarded(planned),
     ).failure(fail)
     query = query.without_collection()

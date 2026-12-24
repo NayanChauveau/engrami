@@ -133,6 +133,38 @@ def test_check_state_file_round_trip(tmp_path: Path) -> None:
     assert store.with_check_state(Catalog((make_sub(),)), {}) == Catalog((make_sub(),))
 
 
+def test_offered_version_is_kept_in_the_local_state_only(tmp_path: Path) -> None:
+    path = store.check_state_path(tmp_path)
+    one = make_sub(available_version="v2", offered_version="v2")
+    dumped = cast(
+        list[dict[str, Any]], store.dump_catalog(Catalog((one,)))["subscriptions"]
+    )
+    assert "offered_version" not in dumped[0]
+    store.write_check_state(path, Catalog((one,)))
+    states = store.read_check_state(path)
+    assert states["s1"].offered_version == "v2"
+    merged = store.with_check_state(Catalog((make_sub(),)), states)
+    assert merged.subscriptions[0].offered_version == "v2"
+
+
+def test_state_file_without_offered_version_still_loads(tmp_path: Path) -> None:
+    path = store.check_state_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    _ = path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "subscriptions": {"s1": {"etag": "e", "available_version": "v2"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert store.read_check_state(path) == {
+        "s1": store.CheckState(etag="e", available_version="v2")
+    }
+    assert store.read_check_state(path)["s1"].offered_version is None
+
+
 def test_check_state_file_is_tolerant(tmp_path: Path) -> None:
     path = store.check_state_path(tmp_path)
     path.parent.mkdir(parents=True)
