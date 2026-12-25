@@ -13,6 +13,8 @@ from engrami.format import MAX_MEDIA_BYTES, MediaEntry
 
 from engrami_addon import sources
 from engrami_addon.sources import (
+    FETCH_HEADER,
+    FetchPurpose,
     Response,
     Source,
     SourceError,
@@ -174,24 +176,42 @@ def test_fetch_index_needs_an_index_url() -> None:
 
 def test_fetch_deck_sends_if_none_match_and_handles_304() -> None:
     transport = FakeTransport(Response(304, {}, b""))
-    assert fetch_deck(RAW + "fr/", etag='"abc"', transport=transport) is None
+    assert (
+        fetch_deck(RAW + "fr/", etag='"abc"', purpose="install", transport=transport)
+        is None
+    )
     url, headers, _cap = transport.calls[0]
     assert url == RAW + "fr/deck.json"
     assert headers["If-None-Match"] == '"abc"'
 
     ok = FakeTransport(_json_response(_deck(), etag='"new"'))
-    fetched = fetch_deck(RAW + "fr/", etag=None, transport=ok)
+    fetched = fetch_deck(RAW + "fr/", etag=None, purpose="install", transport=ok)
     assert fetched is not None
     assert fetched.etag == '"new"'
     assert fetched.deck["deck"]["id"] == "demo"
     assert "If-None-Match" not in ok.calls[0][1]
 
 
+@pytest.mark.parametrize("purpose", ["install", "update", "apply", "check"])
+def test_fetch_deck_sends_its_purpose(purpose: FetchPurpose) -> None:
+    transport = FakeTransport(Response(304, {}, b""))
+    assert fetch_deck(RAW, etag='"abc"', purpose=purpose, transport=transport) is None
+    headers = transport.calls[0][1]
+    assert headers["X-Engrami-Fetch"] == purpose
+    assert headers["If-None-Match"] == '"abc"'
+    assert FETCH_HEADER == "X-Engrami-Fetch"
+
+
 def test_fetch_deck_rejects_invalid_deck() -> None:
     data = _deck()
     del data["notes"]
     with pytest.raises(SourceError) as exc:
-        _ = fetch_deck(RAW, etag=None, transport=FakeTransport(_json_response(data)))
+        _ = fetch_deck(
+            RAW,
+            etag=None,
+            purpose="install",
+            transport=FakeTransport(_json_response(data)),
+        )
     assert exc.value.code == "invalid_deck"
     assert "notes" in str(exc.value)
 
@@ -200,7 +220,10 @@ def test_fetch_deck_rejects_non_object_and_bad_utf8() -> None:
     for body in (b"[1]", b"\xff\xfe"):
         with pytest.raises(SourceError) as exc:
             _ = fetch_deck(
-                RAW, etag=None, transport=FakeTransport(Response(200, {}, body))
+                RAW,
+                etag=None,
+                purpose="install",
+                transport=FakeTransport(Response(200, {}, body)),
             )
         assert exc.value.code == "invalid_json"
 
@@ -208,7 +231,9 @@ def test_fetch_deck_rejects_non_object_and_bad_utf8() -> None:
 def test_fetch_deck_accepts_unknown_keys() -> None:
     data = _deck()
     data["future"] = {"x": 1}
-    fetched = fetch_deck(RAW, etag=None, transport=FakeTransport(_json_response(data)))
+    fetched = fetch_deck(
+        RAW, etag=None, purpose="install", transport=FakeTransport(_json_response(data))
+    )
     assert fetched is not None
     assert fetched.etag is None
 
@@ -216,7 +241,7 @@ def test_fetch_deck_accepts_unknown_keys() -> None:
 def test_fetch_deck_too_large() -> None:
     transport = FakeTransport(SourceError("too_large"))
     with pytest.raises(SourceError) as exc:
-        _ = fetch_deck(RAW, etag=None, transport=transport)
+        _ = fetch_deck(RAW, etag=None, purpose="install", transport=transport)
     assert exc.value.code == "too_large"
     assert transport.calls[0][2] == 67_108_864
 
@@ -273,7 +298,7 @@ def test_fetch_media_cancelled_before_request() -> None:
 def test_404_maps_to_not_found() -> None:
     transport = FakeTransport(Response(404, {}, b""))
     with pytest.raises(SourceError) as exc:
-        _ = fetch_deck(RAW, etag=None, transport=transport)
+        _ = fetch_deck(RAW, etag=None, purpose="install", transport=transport)
     assert exc.value.code == "not_found"
     with pytest.raises(SourceError) as exc:
         _ = fetch_media(RAW, _entry(b"x"), transport=transport)
@@ -282,7 +307,12 @@ def test_404_maps_to_not_found() -> None:
 
 def test_server_error_maps_to_http_error() -> None:
     with pytest.raises(SourceError) as exc:
-        _ = fetch_deck(RAW, etag=None, transport=FakeTransport(Response(500, {}, b"")))
+        _ = fetch_deck(
+            RAW,
+            etag=None,
+            purpose="install",
+            transport=FakeTransport(Response(500, {}, b"")),
+        )
     assert exc.value.code == "http_error"
 
 
@@ -358,7 +388,10 @@ def test_https_redirect_followed_and_headers_sent() -> None:
         }
     )
     response = urllib_transport(
-        "https://a.test/x", {"If-None-Match": '"q"'}, 100, opener=opener
+        "https://a.test/x",
+        {"If-None-Match": '"q"', "X-Engrami-Fetch": "update"},
+        100,
+        opener=opener,
     )
     assert (response.status, response.body, response.headers["etag"]) == (
         200,
@@ -367,6 +400,8 @@ def test_https_redirect_followed_and_headers_sent() -> None:
     )
     assert opener.requests[0].get_header("User-agent") == "Engrami"
     assert opener.requests[1].get_header("If-none-match") == '"q"'
+    assert opener.requests[0].get_header("X-engrami-fetch") == "update"
+    assert opener.requests[1].get_header("X-engrami-fetch") == "update"
 
 
 def test_too_many_redirects() -> None:
@@ -450,7 +485,12 @@ def test_transport_maps_protocol_errors_to_http_error(
 def test_deeply_nested_json_is_invalid_json() -> None:
     body = b"[" * 200_000 + b"]" * 200_000
     with pytest.raises(SourceError) as exc:
-        _ = fetch_deck(RAW, etag=None, transport=FakeTransport(Response(200, {}, body)))
+        _ = fetch_deck(
+            RAW,
+            etag=None,
+            purpose="install",
+            transport=FakeTransport(Response(200, {}, body)),
+        )
     assert exc.value.code == "invalid_json"
 
 

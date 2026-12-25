@@ -164,6 +164,7 @@ class FakeServer:
         self.media: dict[str, bytes] = {}
         self.failing: set[str] = set()
         self.requests: list[str] = []
+        self.headers: list[tuple[str, dict[str, str]]] = []
         self.on_media: Callable[[str], None] | None = None
 
     def publish(self, deck: CompiledDeck, image: bytes | None = None) -> None:
@@ -175,8 +176,9 @@ class FakeServer:
         self.decks = [json.dumps(d).encode("utf-8") for d in decks]
 
     def __call__(self, url: str, headers: dict[str, str], max_bytes: int) -> Response:
-        del headers, max_bytes
+        del max_bytes
         self.requests.append(url)
+        self.headers.append((url, dict(headers)))
         if url in self.failing:
             raise SourceError("http_error", "connection reset")
         if url == BASE_URL + "deck.json":
