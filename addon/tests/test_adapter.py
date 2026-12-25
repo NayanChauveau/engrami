@@ -650,7 +650,7 @@ def test_refetches_deck_before_apply(
     version_b["notes"][0]["fields"]["Front"] = "from B"
     server.queue(version_a, version_b)
 
-    checked = fetch_deck(BASE_URL, etag=new_sub.etag, transport=server)
+    checked = fetch_deck(BASE_URL, etag=new_sub.etag, purpose="check", transport=server)
     assert checked is not None and checked.deck["deck"]["version"] == "A"
     updated, _ = run(col, server, new_sub, profile_dir)
 
@@ -969,7 +969,7 @@ def test_anki_id_mapped_by_other_subscription_not_reused(
 def test_preview_plan_matches_the_update_and_writes_nothing(
     col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
 ) -> None:
-    fetched = fetch_deck(BASE_URL, etag=None, transport=server)
+    fetched = fetch_deck(BASE_URL, etag=None, purpose="update", transport=server)
     assert fetched is not None
     before = col.note_count()
 
@@ -1221,6 +1221,22 @@ def test_catalog_rolled_back_by_sync_still_updates_notes(
     assert plan.counts.updated == 1
     assert must_note(col, "hw-reversed-1")["Back"] == "minou"
     assert updated.installed_version == "3"
+
+
+def test_download_update_says_apply_on_deck_json_only(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    installed, _ = run(col, server, sub, profile_dir)
+    blue = png_bytes(0, 0, 255)
+    server.publish(build_deck("2", image=blue), blue)
+    server.headers.clear()
+
+    _ = adapter.download_update(installed, transport=server)
+
+    sent = dict(server.headers)
+    assert sent[BASE_URL + "deck.json"]["X-Engrami-Fetch"] == "apply"
+    media = [h for u, h in server.headers if u.startswith(BASE_URL + "media/")]
+    assert media and all("X-Engrami-Fetch" not in h for h in media)
 
 
 def test_download_needs_no_collection_and_apply_no_network(

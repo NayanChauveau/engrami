@@ -91,6 +91,9 @@ class Subscription:
     last_checked_at: str | None = None
     last_error: str | None = None
     available_version: str | None = None
+    # The version a review last fetched as an update (kept with the check state):
+    # it is sent as "update" once per version, later fetches of it as "apply".
+    offered_version: str | None = None
     root_deck_anki_id: int | None = None
     notetype_ids: dict[str, int] = field(default_factory=dict[str, int])
     media: dict[str, MediaRecord] = field(default_factory=dict[str, MediaRecord])
@@ -118,6 +121,7 @@ class CheckState:
     last_checked_at: str | None = None
     last_error: str | None = None
     available_version: str | None = None
+    offered_version: str | None = None
 
 
 _REQUIRED = ("id", "source_url", "base_url", "deck_id", "edition", "name")
@@ -274,7 +278,13 @@ def check_state_path(profile_dir: Path) -> Path:
 
 
 def check_state(s: Subscription) -> CheckState:
-    return CheckState(s.etag, s.last_checked_at, s.last_error, s.available_version)
+    return CheckState(
+        s.etag,
+        s.last_checked_at,
+        s.last_error,
+        s.available_version,
+        s.offered_version,
+    )
 
 
 def with_check_state(c: Catalog, states: dict[str, CheckState]) -> Catalog:
@@ -289,6 +299,7 @@ def with_check_state(c: Catalog, states: dict[str, CheckState]) -> Catalog:
                 last_checked_at=state.last_checked_at,
                 last_error=state.last_error,
                 available_version=state.available_version,
+                offered_version=state.offered_version,
             )
         )
     return Catalog(tuple(out))
@@ -303,6 +314,7 @@ def _load_check_state(entry: object) -> CheckState:
         last_checked_at=_opt_str(values.get("last_checked_at")),
         last_error=_opt_str(values.get("last_error")),
         available_version=_opt_str(values.get("available_version")),
+        offered_version=_opt_str(values.get("offered_version")),
     )
 
 
@@ -337,6 +349,7 @@ def write_check_state(path: Path, c: Catalog) -> None:
             ("last_checked_at", state.last_checked_at),
             ("last_error", state.last_error),
             ("available_version", state.available_version),
+            ("offered_version", state.offered_version),
         )
         subs[s.id] = {k: v for k, v in pairs if v is not None}
     _atomic_write_json(path, {"version": CHECK_STATE_VERSION, "subscriptions": subs})
