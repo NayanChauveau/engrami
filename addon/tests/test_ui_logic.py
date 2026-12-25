@@ -375,6 +375,10 @@ def test_review_purpose_counts_a_version_once() -> None:
     # An install is counted by its install fetch; so is a never-installed apply.
     assert purpose(first, install=True) == "apply"
     assert purpose(_sub(available_version="v2"), install=False) == "apply"
+    # Never checked: the first review counts, the next one of it does not.
+    unchecked = _sub(installed_version="v1")
+    assert purpose(unchecked, install=False) == "update"
+    assert purpose(replace(unchecked, offered_version="v2"), install=False) == "apply"
 
 
 def test_start_review_of_an_install_never_counts_an_update(
@@ -522,3 +526,23 @@ def test_fetch_follow_sends_install() -> None:
     )
     _ = ui._fetch_follow(follow, transport)  # pyright: ignore[reportPrivateUsage]
     assert sent[0]["X-Engrami-Fetch"] == "install"
+
+
+def test_remember_offer_of_a_never_checked_subscription_keeps_the_fetched_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored: list[Subscription] = []
+
+    def update(sub_id: str, change: Callable[[Subscription], Subscription]) -> None:
+        del sub_id
+        stored.append(change(unchecked))
+
+    unchecked = _sub(installed_version="v1")
+    monkeypatch.setattr(ui, "_update_subscription", update)
+    ui._remember_offer(unchecked, "v2")  # pyright: ignore[reportPrivateUsage]
+    assert [s.offered_version for s in stored] == ["v2"]
+    # A known available version wins over the fetched one.
+    stored.clear()
+    known = replace(unchecked, available_version="v2")
+    ui._remember_offer(known, "v3")  # pyright: ignore[reportPrivateUsage]
+    assert [s.offered_version for s in stored] == ["v2"]
