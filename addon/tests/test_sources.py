@@ -388,7 +388,10 @@ def test_https_redirect_followed_and_headers_sent() -> None:
         }
     )
     response = urllib_transport(
-        "https://a.test/x", {"If-None-Match": '"q"'}, 100, opener=opener
+        "https://a.test/x",
+        {"If-None-Match": '"q"', "X-Engrami-Fetch": "update"},
+        100,
+        opener=opener,
     )
     assert (response.status, response.body, response.headers["etag"]) == (
         200,
@@ -397,6 +400,8 @@ def test_https_redirect_followed_and_headers_sent() -> None:
     )
     assert opener.requests[0].get_header("User-agent") == "Engrami"
     assert opener.requests[1].get_header("If-none-match") == '"q"'
+    assert opener.requests[0].get_header("X-engrami-fetch") == "update"
+    assert opener.requests[1].get_header("X-engrami-fetch") == "update"
 
 
 def test_too_many_redirects() -> None:
