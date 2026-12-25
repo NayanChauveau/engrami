@@ -662,10 +662,11 @@ def _review_purpose(sub: Subscription, *, install: bool) -> FetchPurpose:
     """
     if install or sub.installed_version is None:
         return "apply"
-    if (
-        sub.available_version is not None
-        and sub.offered_version == sub.available_version
-    ):
+    if sub.offered_version is None:
+        return "update"
+    # Never checked (no available version): the remote one is unknown, so a
+    # version offered before is taken as the current one.
+    if sub.available_version is None or sub.offered_version == sub.available_version:
         return "apply"
     return "update"
 
@@ -686,14 +687,15 @@ def _fetch_for_review(
     return sub, ("http_error" if fetched is None else fetched)
 
 
-def _remember_offer(sub: Subscription) -> None:
+def _remember_offer(sub: Subscription, fetched_version: str) -> None:
     """Keep the version the review's purpose was based on (the last seen one).
 
-    Not the fetched version: a newer one the check has not seen yet must still
-    be counted as an update when the next check finds it.
+    Not the fetched version when a check has seen one: a newer one must still be
+    counted as an update when the next check finds it. A never-checked
+    subscription has no seen version, so the fetched one stands in.
     """
-    version = sub.available_version
-    if version is not None and version != sub.offered_version:
+    version = sub.available_version or fetched_version
+    if version != sub.offered_version:
         _update_subscription(sub.id, lambda s: replace(s, offered_version=version))
 
 
@@ -747,7 +749,7 @@ def _start_review(
             return
         for sub, got in fetched:
             if not isinstance(got, str):
-                _remember_offer(sub)
+                _remember_offer(sub, got.deck["deck"]["version"])
         QueryOp(
             parent=_parent(),
             op=lambda col: [_plan_review(col, item) for item in fetched],
