@@ -27,6 +27,9 @@ from .account_security import (
 )
 
 USER_AGENT = "Engrami"
+# Tells the hub why deck.json is read, for its deck statistics. Never sent on media.
+FETCH_HEADER = "X-Engrami-Fetch"
+FetchPurpose = Literal["install", "update", "apply", "check"]
 TIMEOUT_SECONDS = 30
 MAX_REDIRECTS = 5
 MAX_DECK_BYTES = 67_108_864
@@ -305,10 +308,20 @@ class FetchedDeck:
 
 
 def fetch_deck(
-    base_url: str, *, etag: str | None, transport: Transport = urllib_transport
+    base_url: str,
+    *,
+    etag: str | None,
+    purpose: FetchPurpose,
+    transport: Transport = urllib_transport,
 ) -> FetchedDeck | None:
-    """Read `<base_url>deck.json`; `None` means unchanged since `etag` (HTTP 304)."""
-    headers = {"If-None-Match": etag} if etag else {}
+    """Read `<base_url>deck.json`; `None` means unchanged since `etag` (HTTP 304).
+
+    `purpose` is sent as `X-Engrami-Fetch` so the hub can tell installs, updates
+    and checks apart.
+    """
+    headers = {FETCH_HEADER: purpose}
+    if etag:
+        headers["If-None-Match"] = etag
     response = _get(transport, base_url + "deck.json", headers, MAX_DECK_BYTES)
     if response.status == 304:
         return None
