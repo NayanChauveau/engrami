@@ -15,6 +15,7 @@
     "version": "2026-11-24T10:12:00Z+3f2a9c1",
     "generator": "engrami 0.1.0",
     "anki_id": 1607392319,
+    "crowdanki_uuid": "43c5ba66-9a65-11e8-90c9-a0481cc15658",
     "options": {
       "new_per_day": 15,
       "reviews_per_day": 200
@@ -37,7 +38,8 @@
         }
       ],
       "css": ".card { font-family: sans-serif; }",
-      "anki_id": 1607392320
+      "anki_id": 1607392320,
+      "crowdanki_uuid": "43e2586a-9a65-11e8-a777-a0481cc15658"
     },
     {
       "id": "reversed",

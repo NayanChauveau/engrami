@@ -26,6 +26,7 @@ MAX_NOTES = 50_000
 MAX_MEDIA_BYTES = 10_485_760
 MAX_TOTAL_MEDIA_BYTES = 524_288_000
 MAX_ANKI_ID = 2**63 - 1  # Anki ids are signed 64-bit integers
+MAX_CROWDANKI_UUID = 64  # characters
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -34,6 +35,7 @@ _TOP_KEYS = ("format", "deck", "notetypes", "notes", "media")
 _DECK_REQUIRED = ("id", "edition", "name", "language", "version")
 _DECK_OPTIONAL = (
     "anki_id",
+    "crowdanki_uuid",
     "options",
     "description",
     "icon",
@@ -43,6 +45,7 @@ _DECK_OPTIONAL = (
 )
 _OPTION_KEYS = ("new_per_day", "reviews_per_day")
 _NOTETYPE_REQUIRED = ("id", "name", "kind", "fields", "templates", "css")
+_NOTETYPE_OPTIONAL = ("anki_id", "crowdanki_uuid")
 _TEMPLATE_KEYS = ("name", "front", "back")
 _NOTE_KEYS = ("guid", "notetype", "deck", "fields", "tags")
 _MEDIA_KEYS = ("filename", "sha256", "size")
@@ -147,6 +150,15 @@ class _Checker:
             return None
         return number
 
+    def crowdanki_uuid(self, obj: dict[str, object], where: str) -> None:
+        """`crowdanki_uuid`: a non-empty string of at most 64 characters, any form."""
+        value = self.string(obj, "crowdanki_uuid", where, non_empty=True)
+        if value is not None and len(value) > MAX_CROWDANKI_UUID:
+            self.error(
+                _join(where, "crowdanki_uuid"),
+                f"must be at most {MAX_CROWDANKI_UUID} characters",
+            )
+
     # -- sections -----------------------------------------------------------
 
     def check_root(self, data: object) -> None:
@@ -203,6 +215,7 @@ class _Checker:
             if not _is_str_list(language) or not language:
                 self.error("deck.language", "must be a non-empty list of strings")
         _ = self.integer(deck, "anki_id", "deck", minimum=1, maximum=MAX_ANKI_ID)
+        self.crowdanki_uuid(deck, "deck")
         if "options" in deck:
             options = self.mapping(deck["options"], "deck.options")
             if options is not None:
@@ -224,7 +237,7 @@ class _Checker:
             notetype = self.mapping(raw, where)
             if notetype is None:
                 continue
-            self.keys(notetype, where, _NOTETYPE_REQUIRED, ("anki_id",))
+            self.keys(notetype, where, _NOTETYPE_REQUIRED, _NOTETYPE_OPTIONAL)
             notetype_id = self.string(notetype, "id", where, non_empty=True)
             if notetype_id is not None:
                 if notetype_id in seen:
@@ -233,6 +246,7 @@ class _Checker:
             _ = self.string(notetype, "name", where)
             _ = self.string(notetype, "css", where)
             _ = self.integer(notetype, "anki_id", where, minimum=1, maximum=MAX_ANKI_ID)
+            self.crowdanki_uuid(notetype, where)
             kind = notetype.get("kind")
             if "kind" in notetype and kind not in ("standard", "cloze"):
                 self.error(f"{where}.kind", "must be 'standard' or 'cloze'")
