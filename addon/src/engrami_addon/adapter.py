@@ -159,8 +159,10 @@ def read_local_state(
         )
 
     info = deck["deck"]
-    root_exists = _deck_exists(col, sub.root_deck_anki_id) or _deck_exists(
-        col, info.get("anki_id")
+    root_exists = (
+        _deck_exists(col, sub.root_deck_anki_id)
+        or _deck_exists(col, info.get("anki_id"))
+        or _deck_by_crowdanki_uuid(col, info.get("crowdanki_uuid")) is not None
     )
     return LocalState(notes, notetypes, root_exists)
 
@@ -289,6 +291,58 @@ def _find_by_marker(
     return None
 
 
+CROWDANKI_KEY = "crowdanki_uuid"
+
+
+def _holds_notes(col: Collection, mid: int, guids: Sequence[str]) -> bool:
+    for chunk in _chunks(guids):
+        marks = ",".join("?" * len(chunk))
+        sql = f"select 1 from notes where mid = ? and guid in ({marks}) limit 1"
+        if _db(col).scalar(sql, mid, *chunk) is not None:
+            return True
+    return False
+
+
+def _find_by_crowdanki_uuid(
+    col: Collection, deck: CompiledDeck, nt: Notetype, exclude: frozenset[int]
+) -> int | None:
+    """Id of the notetype CrowdAnki or Brain Brew installed for this deck notetype.
+
+    CrowdAnki gives the notetype a random id in every collection and keeps the
+    `crowdanki_uuid` of the deck's note model in it. Notetypes in `exclude`
+    (other subscriptions') are never taken. Among several candidates (a
+    notetype cloned in Anki keeps the key), the only one holding notes of the
+    edition is taken; otherwise none, never a guess.
+    """
+    uuid = nt.get("crowdanki_uuid")
+    if uuid is None:
+        return None
+    candidates = [
+        int(entry.id)
+        for entry in col.models.all_names_and_ids()
+        if int(entry.id) not in exclude
+        and (found := col.models.get(NotetypeId(entry.id))) is not None
+        and found.get(CROWDANKI_KEY) == uuid
+    ]
+    if len(candidates) == 1:
+        return candidates[0]
+    guids = sorted({n["guid"] for n in deck["notes"] if n["notetype"] == nt["id"]})
+    holding = [mid for mid in candidates if _holds_notes(col, mid, guids)]
+    return holding[0] if len(holding) == 1 else None
+
+
+def _deck_by_crowdanki_uuid(col: Collection, uuid: str | None) -> int | None:
+    """The only regular deck carrying this `crowdanki_uuid`, if exactly one does."""
+    if uuid is None:
+        return None
+    found = [
+        cast(int, d["id"])
+        for d in col.decks.all()
+        if d.get(CROWDANKI_KEY) == uuid and not d.get("dyn")
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def adopt_notetypes(
     col: Collection,
     deck: CompiledDeck,
@@ -303,6 +357,10 @@ def adopt_notetypes(
     subscriptions). This recovers the notetypes created by an interrupted
     update, so a retry never creates duplicates, and its notes are recognized
     as this deck's. Notetypes of other decks or of the user are never taken.
+
+    Failing that, a deck notetype with a `crowdanki_uuid` adopts the notetype
+    that CrowdAnki or Brain Brew installed with that UUID, so the notes already
+    there keep their review history and receive the updates.
     """
     ids = dict(sub.notetype_ids)
     for nt in deck["notetypes"]:
@@ -312,7 +370,10 @@ def adopt_notetypes(
         anki_id = nt.get("anki_id")
         if anki_id is not None and col.models.get(NotetypeId(anki_id)) is not None:
             continue
-        found = _find_by_marker(col, deck, nt, exclude or frozenset())
+        excluded = (exclude or frozenset()) | frozenset(ids.values())
+        found = _find_by_marker(col, deck, nt, excluded)
+        if found is None:
+            found = _find_by_crowdanki_uuid(col, deck, nt, excluded)
         if found is not None:
             ids[nt["id"]] = found
     return sub if ids == sub.notetype_ids else replace(sub, notetype_ids=ids)
@@ -367,9 +428,13 @@ class _Applier:
                 )
 
     def _resolve_root(self) -> tuple[int | None, str]:
-        """Existing root deck id (remembered id, deck `anki_id`, then name) and its name."""
+        """Existing root deck id and its name.
+
+        Looked up by remembered id, deck `anki_id`, `crowdanki_uuid`, then name.
+        """
         info = self.deck["deck"]
-        for did in (self.sub.root_deck_anki_id, info.get("anki_id")):
+        by_uuid = _deck_by_crowdanki_uuid(self.col, info.get("crowdanki_uuid"))
+        for did in (self.sub.root_deck_anki_id, info.get("anki_id"), by_uuid):
             if did is not None and _deck_exists(self.col, did):
                 return did, self.col.decks.name(DeckId(did))
         did = self.col.decks.id_for_name(info["name"])
