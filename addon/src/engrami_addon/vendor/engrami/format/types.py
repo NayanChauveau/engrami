@@ -20,6 +20,7 @@ class Deck(TypedDict):
     language: list[str]
     version: str
     anki_id: NotRequired[int]
+    crowdanki_uuid: NotRequired[str]
     options: NotRequired[DeckOptions]
     description: NotRequired[str]
     icon: NotRequired[str]
@@ -42,6 +43,7 @@ class Notetype(TypedDict):
     templates: list[Template]
     css: str
     anki_id: NotRequired[int]
+    crowdanki_uuid: NotRequired[str]
 
 
 class Note(TypedDict):
