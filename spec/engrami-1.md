@@ -68,6 +68,7 @@ In **strict** mode (producers, `engrami check`), unknown keys are rejected in ev
 | `license` | string | no | |
 | `generator` | string | no | For example `"engrami 0.1.0"`. |
 | `anki_id` | integer | no | 1 to 2^63-1 (9223372036854775807). See "Attaching to an existing deck". |
+| `crowdanki_uuid` | string | no | Non-empty, at most 64 characters. See "Attaching to an existing deck". Added in engrami 0.5.0; readers that ignore it lose nothing. |
 | `options` | object | no | Study preset. Only `new_per_day` and `reviews_per_day` (integers >= 0). |
 
 ### `notetypes[]`
@@ -81,6 +82,7 @@ In **strict** mode (producers, `engrami check`), unknown keys are rejected in ev
 | `templates` | list of template | yes | Non-empty. A `cloze` notetype has exactly one template. |
 | `css` | string | yes | |
 | `anki_id` | integer | no | 1 to 2^63-1 (9223372036854775807). See "Attaching to an existing deck". |
+| `crowdanki_uuid` | string | no | Non-empty, at most 64 characters. See "Attaching to an existing deck". Added in engrami 0.5.0; readers that ignore it lose nothing. |
 
 Each template has the required string keys `name`, `front` and `back`. Templates use the Anki
 syntax (`{{Field}}`, `{{cloze:Text}}`, `{{FrontSide}}`). JavaScript is allowed in templates.
@@ -129,9 +131,13 @@ Field values are HTML: Markdown and other sources are already rendered by the co
 
 These are initial guard rails and may be adjusted.
 
-## Attaching to an existing deck (`anki_id`)
+## Attaching to an existing deck (`anki_id`, `crowdanki_uuid`)
 
 `deck.anki_id` and `notetypes[].anki_id` are optional integers between 1 and 2^63-1 (Anki ids are signed 64-bit integers). When present, the add-on reuses exactly that Anki root deck and notetype, so decks already installed from an `.apkg` (fixed genanki ids) can be adopted without changing notetype. The notetype `name` and field names must then match the existing ones. Without them, the add-on derives ids deterministically.
+
+`deck.crowdanki_uuid` and `notetypes[].crowdanki_uuid` are optional strings (non-empty, at most 64 characters, compared exactly, in any form). They hold the `crowdanki_uuid` that [CrowdAnki](https://github.com/Stvad/CrowdAnki) and Brain Brew store in the notetype and the deck they import. CrowdAnki gives them a new random Anki id in every collection, so `anki_id` cannot find them; the UUID can, and decks installed with CrowdAnki can be adopted with their review history. A compiler for a CrowdAnki or Brain Brew deck **SHOULD** copy the UUIDs of its note models and root deck unchanged.
+
+A client looks up a notetype by its remembered mapping, then `anki_id`, then the notetype it created itself, then `crowdanki_uuid`, and the root deck by its remembered id, then `anki_id`, then `crowdanki_uuid`, then its name. It **MUST NOT** take a notetype that another subscription already uses. When several notetypes carry the UUID, it takes the only one that already holds notes of the edition, and none otherwise; when several decks carry it, it ignores it. The adopted notetype's structure must match the edition's (see "Changing a published notetype"); its name is kept.
 
 `deck.options` is an optional study preset applied only on first installation and never overwritten afterwards.
 
@@ -230,4 +236,4 @@ Unknown keys are handled by validation mode. Producers (compilers, `engrami chec
 }
 ```
 
-More: [`examples/valid/full.json`](examples/valid/full.json) uses four notetypes (basic, reversed, cloze, mcq), sub-decks, `anki_id`, `options` and media.
+More: [`examples/valid/full.json`](examples/valid/full.json) uses four notetypes (basic, reversed, cloze, mcq), sub-decks, `anki_id`, `crowdanki_uuid`, `options` and media.
