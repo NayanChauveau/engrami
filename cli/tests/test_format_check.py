@@ -539,3 +539,34 @@ def test_svg_fragment_references_are_not_media():
     first = next(iter(fields))
     fields[first] = '<svg><path marker-end="url(#arrow)" fill="url(\'#grad\')"/></svg>'
     assert messages(data) == ""
+
+
+def first_notetype(data: Deck) -> dict[str, object]:
+    return cast(list[dict[str, object]], data["notetypes"])[0]
+
+
+@pytest.mark.parametrize("owner", ["deck", "notetype"])
+def test_crowdanki_uuid_accepted_in_strict_mode(owner: str):
+    data = minimal()
+    target = cast(Deck, data["deck"]) if owner == "deck" else first_notetype(data)
+    target["crowdanki_uuid"] = "2e98b530-7583-5551-1fd7-51e6969d58ed"
+    assert check_deck(data) == []
+    target["crowdanki_uuid"] = "u" * 64
+    assert check_deck(data) == []
+
+
+@pytest.mark.parametrize("owner", ["deck", "notetype"])
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("", "must not be empty"),
+        (12, "must be a string"),
+        ("u" * 65, "must be at most 64 characters"),
+    ],
+)
+def test_crowdanki_uuid_rules(owner: str, value: object, message: str):
+    data = minimal()
+    target = cast(Deck, data["deck"]) if owner == "deck" else first_notetype(data)
+    target["crowdanki_uuid"] = value
+    where = "deck" if owner == "deck" else "notetypes[0]"
+    assert f"{where}.crowdanki_uuid: {message}" in messages(data)
