@@ -1,5 +1,6 @@
 """Tests for action/publish.py, against a fake hub on 127.0.0.1."""
 
+import hashlib
 import io
 import json
 import subprocess
@@ -24,6 +25,7 @@ class Hub:
         }
         self.requests = []
         self.redirect_to = None
+        self.routes = {}  # path -> (status, body), instead of the defaults
         hub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -41,8 +43,9 @@ class Hub:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                data = json.dumps(hub.body).encode()
-                self.send_response(hub.status)
+                status, body = hub.routes.get(self.path, (hub.status, hub.body))
+                data = json.dumps(body).encode()
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -232,3 +235,50 @@ def test_publish_max_bytes_defaults_to_100_mb_and_is_validated(hub, dist):
         result = subprocess.run([sys.executable, str(PUBLISH)], env=env, capture_output=True, text=True)
         assert result.returncode != 0
         assert "::error::max-bytes" in result.stdout
+
+
+def media_dist(tmp_path):
+    png = b"png"
+    entry = {"filename": "x.png", "sha256": hashlib.sha256(png).hexdigest(), "size": 3}
+    for edition in ("en", "fr"):
+        (tmp_path / edition / "media").mkdir(parents=True)
+        (tmp_path / edition / "deck.json").write_text(json.dumps({"media": [entry]}))
+        (tmp_path / edition / "media" / "x.png").write_bytes(png)
+    return tmp_path, entry["sha256"]
+
+
+def archive_names(body):
+    with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as tar:
+        return sorted(tar.getnames())
+
+
+def test_publish_sends_shared_media_once_then_light_editions(hub, tmp_path):
+    dist, digest = media_dist(tmp_path)
+    hub.routes = {
+        "/api/publish-missing": (200, {"missing": [digest]}),
+        "/api/publish-media": (200, {"status": "stored", "received": 1, "errors": []}),
+    }
+    result = run(dist, hub.url)
+    assert result.returncode == 0, result.stdout + result.stderr
+    paths = [r["path"] for r in hub.requests]
+    assert paths == [
+        "/api/publish-missing", "/api/publish-media", "/api/publish/en", "/api/publish/fr",
+    ]
+    assert json.loads(hub.requests[0]["body"]) == {"media": [{"sha256": digest, "size": 3}]}
+    assert hub.requests[0]["ctype"] == "application/json"
+    assert archive_names(hub.requests[1]["body"]) == [digest]
+    assert [archive_names(r["body"]) for r in hub.requests[2:]] == [["deck.json"]] * 2
+    assert "media: 1 files listed, 1 uploaded in 1 chunk" in result.stdout
+
+
+def test_publish_falls_back_to_full_archives_on_an_old_hub(hub, tmp_path):
+    dist, _ = media_dist(tmp_path)
+    hub.routes = {"/api/publish-missing": (404, {"errors": []})}
+    result = run(dist, hub.url)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [r["path"] for r in hub.requests] == [
+        "/api/publish-missing", "/api/publish/en", "/api/publish/fr",
+    ]
+    for r in hub.requests[1:]:
+        assert archive_names(r["body"]) == ["deck.json", "media/x.png"]
+    assert "media:" not in result.stdout

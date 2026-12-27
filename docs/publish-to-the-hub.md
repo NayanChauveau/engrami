@@ -39,10 +39,17 @@ Without the secret and the variable, the workflow behaves as before and publishe
 
 ## What happens when you publish
 
-For each folder `dist/<edition>/` that contains a `deck.json`, the action uploads a `tar.gz` to
-`POST <hub>/api/publish/<edition>`, in alphabetical order, and stops at the first edition that fails.
+Media are sent once. The action first reads the `media[]` of every edition, asks the hub which of
+these files it does not hold yet (one request for all editions, each file counted once by its
+`sha256`), and uploads only those, in chunks. Then, for each folder `dist/<edition>/` that contains a
+`deck.json`, it uploads a `tar.gz` to `POST <hub>/api/publish/<edition>`, in alphabetical order, and
+stops at the first edition that fails. That archive holds `deck.json` and only the media the hub does
+not hold (usually none): 48 editions that share the same 557 pictures send them once, not 48 times.
+The workflow log shows one line `media: N files listed, M uploaded in K chunks`.
+
 The hub checks the upload with `engrami check` and replies; errors show up in the workflow log as
-`::error::<where>: <message>`, one per problem.
+`::error::<where>: <message>`, one per problem. A hub without these endpoints receives full archives,
+as before.
 
 | Situation | Result |
 | --- | --- |
@@ -63,14 +70,18 @@ Text, tags, notes, template text and CSS can change freely. See "Changing a publ
 ### Limits
 
 - 100 MB per upload (compressed), sent within 120 seconds (408 otherwise). Decompressed: at most
-  500 MiB and 20 000 files; `deck.json` at most 16 MiB. The archive contains only `deck.json` and
-  `media/<file>`. The Action refuses an archive larger than its `max-bytes` input (100 MB by default)
-  before sending it.
-- Per author: at most 10 decks, and 2 GiB stored (the files of every version, each version counted
-  with all its files). A deck awaiting approval receives at most 3 versions until it is approved.
-  Past a quota the hub answers 403.
-- At most 30 publishes per deck every 10 minutes. If the hub answers 429 or 503, wait for the
-  `Retry-After` delay and re-run the workflow; re-runs are safe.
+  500 MiB and 20 000 files; `deck.json` at most 24 MiB; one media file at most 10 MiB. The archive
+  contains only `deck.json` and `media/<file>`. Media chunks stay under 90 MB and 20 000 files. The
+  Action refuses an archive or a chunk larger than its `max-bytes` input (100 MB by default) before
+  sending it.
+- Per author: at most 10 decks, and 2 GiB stored. Each distinct media file counts once, however many
+  editions, versions or decks use it. A deck awaiting approval receives at most 3 versions until it
+  is approved. Past a quota the hub answers 403.
+- Per deck, every 10 minutes: at most 120 publishes, 30 media chunks and 60 "which media are
+  missing" requests. When the hub answers 429 or 503, the action waits for the `Retry-After` delay
+  and tries again (at most 5 attempts and 15 minutes of waiting per request); re-runs are safe.
+- If a media file the hub held expires while the workflow runs (409 on `media`), the action asks
+  and uploads again once, then reports the error.
 - Your token is checked before anything else, so a wrong or revoked token gives 401.
 
 ## Publishing without GitHub Actions
@@ -85,16 +96,26 @@ engrami publish dist --hub https://<hub>
 
 - `--hub` defaults to the `ENGRAMI_HUB_URL` environment variable. It must be https (plain http
   is accepted for `localhost` only), and redirects are never followed, so the token cannot leak.
-- Every `dist/<edition>/deck.json` is sent as its own archive; publishing stops at the first
-  edition the hub refuses, with the hub's errors on stderr and exit code 1.
-- `--max-bytes N` refuses an archive larger than N bytes before sending it (default 104857600,
-  the hub's default limit). `--json` prints the result as JSON instead of text.
+- It sends the media once, as the Action does, then every `dist/<edition>/deck.json` as its own
+  archive; publishing stops at the first edition the hub refuses, with the hub's errors on stderr
+  and exit code 1.
+- `--max-bytes N` refuses an archive or a media chunk larger than N bytes before sending it
+  (default 104857600, the hub's default limit). `--json` prints the result as JSON instead of text,
+  with a `media` object (`listed`, `uploaded`, `chunks`) when media were sent ahead.
 
-The same request can be made by hand: `POST <hub>/api/publish/<edition>` with the header
-`Authorization: Bearer <token>`, `Content-Type: application/gzip`, and as body a tar.gz of the
-edition folder (`deck.json` and `media/...` at the root of the archive). The hub answers JSON:
-`status`, `version`, `notes` and `warnings` on success, `errors` (each with `where` and
-`message`) otherwise.
+The same requests can be made by hand, each with the header `Authorization: Bearer <token>`:
+
+1. `POST <hub>/api/publish-missing`, `Content-Type: application/json`, body
+   `{"media": [{"sha256": "<64 hex>", "size": <bytes>}, ...]}` (at most 50 000 entries). The hub
+   answers `{"missing": ["<sha256>", ...]}`: the files you do not hold yet.
+2. `POST <hub>/api/publish-media`, `Content-Type: application/gzip`, body a tar.gz of those files,
+   each at the root of the archive and named by its `sha256`. The hub checks every hash.
+3. `POST <hub>/api/publish/<edition>`, `Content-Type: application/gzip`, body a tar.gz of the
+   edition folder (`deck.json` and `media/...` at the root of the archive), where you may leave out
+   any media the hub holds. The hub answers JSON: `status`, `version`, `notes` and `warnings` on
+   success, `errors` (each with `where` and `message`) otherwise.
+
+Steps 1 and 2 are optional: a full archive is always accepted.
 
 ## Testing and sharing a deck
 
