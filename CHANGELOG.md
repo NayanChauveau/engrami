@@ -1,0 +1,190 @@
+# Changelog
+
+What changed in Engrami, newest first. The layout follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Sections follow the library versions
+(the `v0.*` tags); the Anki add-on has its own numbers (`addon-v*` tags), given where it was
+released.
+
+Each line names the part it concerns:
+
+- **Format**: the open `engrami/1` format and its specification.
+- **CLI**: the `engrami` command and Python library.
+- **Action**: the GitHub Action (`NayanChauveau/engrami/action@v0`).
+- **Add-on**: the Engrami add-on for Anki ([AnkiWeb 33416300](https://ankiweb.net/shared/info/33416300)).
+
+The site, [engrami.app](https://engrami.app), lives in
+[engrami-hub](https://github.com/NayanChauveau/engrami-hub); the « Hub » notes list the changes
+there that matter to users.
+
+## [Unreleased]
+
+Nothing yet.
+
+## Add-on 1.3.0 - 2026-12-27
+
+Add-on only; the library stays at 0.6.0.
+
+
+- **Add-on:** Decks you installed with CrowdAnki or Brain Brew are taken over in place when you
+  follow the same deck on Engrami: no duplicates, review history kept, and the next updates arrive
+  as usual. Notes you changed locally are left aside. ([#14](https://github.com/NayanChauveau/engrami/pull/14))
+- **Add-on:** Following one language of a multi-language CrowdAnki deck no longer rewrites a
+  notetype that holds another language: a notetype is taken over only if it already holds notes of
+  that edition. ([#16](https://github.com/NayanChauveau/engrami/pull/16))
+
+## [0.6.0] - 2026-12-27
+
+### Changed
+
+- **CLI, Action:** Publishing sends each media file only once. Files the hub already holds for the
+  author are not uploaded again, even when several editions or decks share them, so image-heavy
+  decks with many languages now fit. Older hubs still receive full archives.
+  ([#15](https://github.com/NayanChauveau/engrami/pull/15))
+- **CLI, Action:** When the hub is busy, publishing waits and retries instead of failing, and the
+  log says how many media files were listed and uploaded.
+
+### Hub (engrami.app)
+
+- Media are stored once per author: Ultimate Geography's 767 MB of repeated images became 16.6 MB.
+  ([hub #34](https://github.com/NayanChauveau/engrami-hub/pull/34))
+- New design across the site: home page, catalogue, deck pages, author space, account, sign-in
+  and guide. ([hub #31–#39](https://github.com/NayanChauveau/engrami-hub/pulls?q=is%3Apr+is%3Amerged+%22design+lot%22))
+
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- **Format:** Optional `crowdanki_uuid` on the deck and on each notetype, so a compiler can keep
+  the identifiers CrowdAnki and Brain Brew use. Readers that do not know the key ignore it.
+  ([#14](https://github.com/NayanChauveau/engrami/pull/14))
+
+### Hub (engrami.app), 2 – 26 December
+
+- Reviews: people who follow a deck can rate it from 1 to 5 and leave a comment; the author can
+  answer. ([hub #15](https://github.com/NayanChauveau/engrami-hub/pull/15))
+- Follower counts on decks, and statistics for authors (installs, updates, a 12-week chart). No
+  IP address or account is stored with the counts.
+  ([hub #18](https://github.com/NayanChauveau/engrami-hub/pull/18))
+- Sign in with Google, besides the e-mail link. ([hub #20](https://github.com/NayanChauveau/engrami-hub/pull/20))
+- The card preview fits each card's height and shows a placeholder for external images, sound and
+  video. ([hub #17](https://github.com/NayanChauveau/engrami-hub/pull/17))
+- Catalogue with tags: authors tag their decks, followers can propose tags, each tag has its own
+  page; filters by tag, language and size, several sorts and full-text search that tolerates typos.
+  ([hub #22](https://github.com/NayanChauveau/engrami-hub/pull/22),
+  [#30](https://github.com/NayanChauveau/engrami-hub/pull/30))
+- Decks stay available when their author deletes their account.
+  ([hub #16](https://github.com/NayanChauveau/engrami-hub/pull/16))
+- Audience measurement with a self-hosted Umami: no cookie, IP not stored, Do Not Track respected,
+  never on account pages. ([hub #24](https://github.com/NayanChauveau/engrami-hub/pull/24))
+
+## Add-on 1.2.0 - 2026-12-25
+
+- **Add-on:** Each deck download says what it is for (install, update, check), so authors can see
+  how their decks are used. Nothing else is sent. ([#12](https://github.com/NayanChauveau/engrami/pull/12))
+
+## [0.4.2] - 2026-11-30
+
+### Fixed
+
+- **Action:** The checker runs with Python 3.13 even when the deck's workflow pins an older Python.
+  ([#7](https://github.com/NayanChauveau/engrami/pull/7))
+
+## [0.4.1] - 2026-11-30
+
+### Fixed
+
+- **Format, CLI:** In-document references such as `url(#arrow)` in an inline SVG are no longer
+  taken for missing media, so decks with diagrams pass the check.
+  ([#6](https://github.com/NayanChauveau/engrami/pull/6))
+
+## [0.4.0] - 2026-11-30
+
+### Changed
+
+- **All parts:** DeckDock is now Engrami: the format is `engrami/1`, the command `engrami`, the
+  Action `NayanChauveau/engrami/action@v0`. Decks and settings written with the old names are
+  still read, and card identities are unchanged, so learners keep their review history.
+  ([#5](https://github.com/NayanChauveau/engrami/pull/5))
+
+### Add-on 1.0.0 to 1.1.0 - 2026-11-30
+
+- **Add-on 1.0.0:** First release on AnkiWeb (code 33416300), pointing to engrami.app.
+  ([#9](https://github.com/NayanChauveau/engrami/pull/9))
+- **Add-on 1.0.0:** Connect Anki to your engrami.app account with a short code: no password typed
+  in Anki. ([#3](https://github.com/NayanChauveau/engrami/pull/3))
+- **Add-on 1.0.0:** Decks you follow on engrami.app install themselves in Anki; unfollowing on the
+  site stops the updates and keeps your cards; removing a deck in Anki unfollows it.
+  ([#4](https://github.com/NayanChauveau/engrami/pull/4))
+- **Add-on 1.0.0:** Versions are shown as readable dates. ([#8](https://github.com/NayanChauveau/engrami/pull/8))
+- **Add-on 1.0.1:** Fixes the start-up failure when installed from AnkiWeb.
+  ([#10](https://github.com/NayanChauveau/engrami/pull/10))
+- **Add-on 1.1.0:** Only notes changed both by you and by the author are reported. For each, you
+  can compare both versions side by side and choose: decide later (the default), keep yours, take
+  the new one (review history kept), or keep yours and never be asked again. A note only you changed
+  stays yours. ([#11](https://github.com/NayanChauveau/engrami/pull/11))
+
+### Hub (engrami.app), 30 November – 2 December
+
+- The site moves to engrami.app. ([hub #5](https://github.com/NayanChauveau/engrami-hub/pull/5))
+- « Follow in Anki » on each deck page, a « My followed decks » page and a list of connected
+  Ankis. ([hub #3](https://github.com/NayanChauveau/engrami-hub/pull/3),
+  [#4](https://github.com/NayanChauveau/engrami-hub/pull/4))
+- A learner guide, « Using Engrami », and clearer follow steps on the deck page.
+  ([hub #10](https://github.com/NayanChauveau/engrami-hub/pull/10))
+
+## [0.3.0] - 2026-11-26
+
+### Added
+
+- **Format:** Optional `deck.icon`, a single emoji shown with the deck.
+  ([#2](https://github.com/NayanChauveau/engrami/pull/2))
+- **CLI:** `engrami publish` publishes a deck to the hub from anywhere, without GitHub Actions.
+  ([#2](https://github.com/NayanChauveau/engrami/pull/2))
+- **Action:** `command: publish` publishes each edition to the hub from CI.
+  ([#1](https://github.com/NayanChauveau/engrami/pull/1))
+- **CLI:** `check --json` for tools, `--non-strict` mode, and `compat`, which tells whether a
+  notetype change is safe for people who already have the deck.
+  ([#1](https://github.com/NayanChauveau/engrami/pull/1))
+
+### Hub (engrami.app), 25 – 27 November
+
+- First version of the site: a catalogue with search and a language filter, a page per deck with
+  its editions and a card preview, and an author space with publish tokens.
+  ([hub #1](https://github.com/NayanChauveau/engrami-hub/pull/1))
+- Light and dark themes, French and English, and an author guide.
+  ([hub #2](https://github.com/NayanChauveau/engrami-hub/pull/2))
+
+## [0.2.0] - 2026-11-24
+
+### Changed
+
+- **CLI:** The library keeps only the format, the checker and the shared code, with no
+  dependencies. Compiling YAML into a deck moved to
+  [engrami-template](https://github.com/NayanChauveau/engrami-template), which any deck repository
+  can copy and change.
+- **Format:** The specification explains how to write your own compiler.
+- **Action:** The Action checks compiled decks; building is done by the deck repository.
+
+### Add-on 0.1.0 (not published)
+
+- **Add-on:** Follow a deck by its address. Each new version is applied note by note: changed notes
+  are updated in place, new ones added, review history kept, and the whole update is one undo
+  step. A summary lists what will change, and notes you edited yourself are set aside, never
+  overwritten.
+
+## [0.1.0] - 2026-11-24
+
+### Added
+
+- **Format:** First version of the open format (then `deckdock/1`): specification, JSON Schema and
+  examples. Stable card identifiers, so a note keeps its review history across versions.
+- **CLI:** A checker for compiled decks, and a first YAML compiler.
+- **Action:** A GitHub Action that validates, builds or checks a deck in CI.
+
+[Unreleased]: https://github.com/NayanChauveau/engrami/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/NayanChauveau/engrami/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/NayanChauveau/engrami/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/NayanChauveau/engrami/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/NayanChauveau/engrami/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/NayanChauveau/engrami/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/NayanChauveau/engrami/releases/tag/v0.3.0
