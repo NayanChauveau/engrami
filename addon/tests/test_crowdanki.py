@@ -155,7 +155,7 @@ def test_crowdanki_clone_without_notes_is_ignored(
     assert left["tmpls"][0]["qfmt"] == "OLD {{Front}}"
 
 
-def test_crowdanki_single_notetype_without_notes_is_adopted(
+def test_crowdanki_single_notetype_without_notes_is_not_adopted(
     col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
 ) -> None:
     mid = crowdanki_notetype(col)
@@ -163,9 +163,71 @@ def test_crowdanki_single_notetype_without_notes_is_adopted(
 
     new_sub, plan = run(col, server, sub, profile_dir)
 
-    assert new_sub.notetype_ids["basic"] == mid
-    assert must_note(col, "hw-basic-1").mid == mid
+    assert new_sub.notetype_ids["basic"] != mid
+    assert must_note(col, "hw-basic-1").mid == new_sub.notetype_ids["basic"]
     assert plan.counts.created == 3
+    left = col.models.get(NotetypeId(mid))
+    assert left is not None
+    assert left["tmpls"][0]["qfmt"] == "OLD {{Front}}"
+
+
+def french_crowdanki_deck() -> CompiledDeck:
+    """The French edition: same shared UUIDs and root deck, its own note GUIDs.
+
+    As Ultimate Geography up to v5.3: every language declares the English
+    notetype UUID, and the languages never share a GUID.
+    """
+    deck = crowdanki_deck()
+    deck["deck"]["edition"] = "fr"
+    deck["deck"]["language"] = ["fr"]
+    for note in deck["notes"]:
+        note["guid"] = note["guid"] + "-fr"
+    deck["notes"][0]["fields"] = {"Front": "Bonjour", "Back": 'Monde <img src="h.png">'}
+    return deck
+
+
+def test_english_install_not_adopted_by_french_edition(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    mid, _, note = crowdanki_install(col)
+    cid, ivl, reps = review(col, note)
+    server.publish(french_crowdanki_deck())
+
+    new_sub, plan = run(col, server, sub, profile_dir)
+
+    assert new_sub.notetype_ids["basic"] != mid
+    assert plan.skipped == ()
+    assert plan.counts.created == 3
+    assert must_note(col, "hw-basic-1-fr").mid == new_sub.notetype_ids["basic"]
+    assert scalar(col, "select count() from notes where mid = ?", mid) == 1
+    kept = must_note(col, "hw-basic-1")
+    assert (kept.id, kept.mid) == (note.id, mid)
+    assert (kept["Front"], kept["Back"]) == ("Hello", 'World <img src="h.png">')
+    card = kept.cards()[0]
+    assert (card.id, card.ivl, card.reps) == (cid, ivl, reps)
+    assert "hw-basic-1" not in new_sub.received
+    nt = col.models.get(NotetypeId(mid))
+    assert nt is not None
+    assert nt["name"] == "Hello (CrowdAnki)"
+    assert nt["tmpls"][0]["qfmt"] == "OLD {{Front}}"  # not rewritten
+
+
+def test_english_install_adopted_by_english_edition_with_shared_uuid(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    mid, _, note = crowdanki_install(col)
+    cid, ivl, reps = review(col, note)
+    server.publish(crowdanki_deck())
+
+    new_sub, plan = run(col, server, sub, profile_dir)
+
+    assert new_sub.notetype_ids["basic"] == mid
+    assert plan.skipped == ()
+    kept = must_note(col, "hw-basic-1")
+    assert (kept.id, kept.mid) == (note.id, mid)
+    card = kept.cards()[0]
+    assert (card.id, card.ivl, card.reps) == (cid, ivl, reps)
+    assert "hw-basic-1" in new_sub.received
 
 
 def test_crowdanki_two_candidates_with_notes_not_adopted(
@@ -194,15 +256,19 @@ def test_crowdanki_uuid_of_other_subscription_not_taken(
     deck_b["notetypes"][0]["crowdanki_uuid"] = NT_UUID
     server_b = FakeServer()
     server_b.publish(deck_b, png_bytes())
-    mid = crowdanki_notetype(col)
+    mid, did, _ = crowdanki_install(col)  # holds hw-basic-1 of this edition
+    _ = add_basic(col, mid, did, "other-1")  # and a note of the other deck
     sub_b, _ = run(col, server_b, other_sub(), profile_dir)
     assert sub_b.notetype_ids["basic"] == mid
 
     server.publish(crowdanki_deck())
-    new_sub, _ = run(col, server, sub, profile_dir)
+    new_sub, plan = run(col, server, sub, profile_dir)
 
     assert new_sub.notetype_ids["basic"] != mid
-    assert must_note(col, "hw-basic-1").mid == new_sub.notetype_ids["basic"]
+    assert [(s.guid, s.reason) for s in plan.skipped] == [
+        ("hw-basic-1", "foreign_note")
+    ]
+    assert must_note(col, "hw-basic-1").mid == mid
     assert must_note(col, "other-1").mid == mid
 
 
