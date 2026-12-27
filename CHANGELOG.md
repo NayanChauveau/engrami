@@ -45,7 +45,7 @@ Add-on only; the library stays at 0.6.0.
 
 ### Hub (engrami.app)
 
-- Media are stored once per author: Ultimate Geography's 767 MB of repeated images became 16.6 MB.
+- Media are stored once per author, even when several decks or languages share them, so image-heavy decks fit.
   ([hub #34](https://github.com/NayanChauveau/engrami-hub/pull/34))
 - New design across the site: home page, catalogue, deck pages, author space, account, sign-in
   and guide. ([hub #31–#39](https://github.com/NayanChauveau/engrami-hub/pulls?q=is%3Apr+is%3Amerged+%22design+lot%22))
