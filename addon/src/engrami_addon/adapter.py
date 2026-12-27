@@ -310,9 +310,11 @@ def _find_by_crowdanki_uuid(
 
     CrowdAnki gives the notetype a random id in every collection and keeps the
     `crowdanki_uuid` of the deck's note model in it. Notetypes in `exclude`
-    (other subscriptions') are never taken. Among several candidates (a
-    notetype cloned in Anki keeps the key), the only one holding notes of the
-    edition is taken; otherwise none, never a guess.
+    (other subscriptions') are never taken. A candidate must already hold a
+    note of the edition (by GUID): a deck whose languages share the UUID, as
+    some multi-language CrowdAnki decks do, must not adopt another language's install.
+    Among several such candidates (a notetype cloned in Anki keeps the key),
+    none is taken, never a guess.
     """
     uuid = nt.get("crowdanki_uuid")
     if uuid is None:
@@ -324,8 +326,6 @@ def _find_by_crowdanki_uuid(
         and (found := col.models.get(NotetypeId(entry.id))) is not None
         and found.get(CROWDANKI_KEY) == uuid
     ]
-    if len(candidates) == 1:
-        return candidates[0]
     guids = sorted({n["guid"] for n in deck["notes"] if n["notetype"] == nt["id"]})
     holding = [mid for mid in candidates if _holds_notes(col, mid, guids)]
     return holding[0] if len(holding) == 1 else None
@@ -359,8 +359,9 @@ def adopt_notetypes(
     as this deck's. Notetypes of other decks or of the user are never taken.
 
     Failing that, a deck notetype with a `crowdanki_uuid` adopts the notetype
-    that CrowdAnki or Brain Brew installed with that UUID, so the notes already
-    there keep their review history and receive the updates.
+    that CrowdAnki or Brain Brew installed with that UUID, if it holds notes of
+    the edition, so those notes keep their review history and receive the
+    updates.
     """
     ids = dict(sub.notetype_ids)
     for nt in deck["notetypes"]:
