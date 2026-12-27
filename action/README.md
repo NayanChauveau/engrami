@@ -50,9 +50,13 @@ jobs:
 
 `ENGRAMI_TOKEN` (the per-deck token, from a secret) and `hub-url` are both required; the step fails without them.
 
+Media are sent once. The action reads the `media[]` of every edition's `deck.json`, asks `POST <hub-url>/api/publish-missing` which of these files the hub does not hold yet (one request for all editions, each file counted once by its `sha256`), and uploads only those with `POST <hub-url>/api/publish-media`, in tar.gz chunks of at most 90 MB and 20 000 files whose members are named by `sha256`. It prints `media: N files listed, M uploaded in K chunks`. The edition archives then leave out the media the hub holds. A file that does not match its `media[]` entry stays in the edition's archive, where the hub's checker reports it. A hub without these endpoints (404) receives full archives, as before.
+
 For every `<path>/<edition>/` folder that contains a `deck.json`, the action builds a `tar.gz` of that folder and sends `POST <hub-url>/api/publish/<edition>` with `Authorization: Bearer $ENGRAMI_TOKEN` and `Content-Type: application/gzip`. Archive members are relative to the edition folder, so the hub sees `deck.json` and `media/...` at the archive root (no leading folder).
 
 The hub answers with JSON `{"status": "published" | "already_published" | "pending_review", "version", "notes", "warnings", "errors": [{"where", "message"}]}`. The action prints one summary line per edition, reports each warning with `::warning::`, and fails the step on any response with HTTP status 400 or above, reporting each error as `::error::where: message` (or one error with the HTTP status when the body is not JSON).
+
+When the hub answers 429 or 503, the action waits for its `Retry-After` delay and tries again: at most 5 attempts and 15 minutes of waiting per request. A 409 on `media` (a file sent ahead expired meanwhile) makes the action ask and upload again once. Other refusals are not retried.
 
 Before sending, the action checks the archive's size against `max-bytes` and fails with `::error::<edition>: the archive is N bytes, more than max-bytes (…)` when it is larger. The hub may take a while to answer (a queue for a publish slot, then the checks): the action waits up to 330 seconds per edition.
 
