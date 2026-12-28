@@ -139,6 +139,8 @@ These are initial guard rails and may be adjusted.
 
 A client looks up a notetype by its remembered mapping, then `anki_id`, then the notetype it created itself, then `crowdanki_uuid`, and the root deck by its remembered id, then `anki_id`, then `crowdanki_uuid`, then its name. It **MUST NOT** take a notetype that another subscription already uses. It takes a notetype found by `crowdanki_uuid` only if that notetype already holds at least one note of the edition (by GUID), so editions that share a UUID never adopt each other's notetype; when several such notetypes remain, it takes none. When several decks carry the deck UUID, it ignores it. The adopted notetype's structure must match the edition's (see "Changing a published notetype"); its name is kept.
 
+A CrowdAnki import over a deck a client installed finds no notetype with its UUID, creates its own and moves the notes of its release to it. A client **SHOULD** then follow that notetype instead of the one it mapped, under the same rules (it carries the notetype's `crowdanki_uuid`, holds a note of the edition, is the only such candidate, is not another subscription's), and only if its structure is exactly the edition's. Notes of the edition left on a notetype the client created for the same deck, edition and notetype, with that same structure, stay followed.
+
 `deck.options` is an optional study preset applied only on first installation and never overwritten afterwards.
 
 ## Validation

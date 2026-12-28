@@ -8,6 +8,7 @@ are built the way CrowdAnki leaves them.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 from anki.collection import Collection
 from anki.decks import DeckId
@@ -32,13 +33,17 @@ def crowdanki_deck(version: str = "1") -> CompiledDeck:
 
 
 def crowdanki_notetype(
-    col: Collection, *, name: str = "Hello (CrowdAnki)", templates: int = 1
+    col: Collection,
+    *,
+    name: str = "Hello (CrowdAnki)",
+    templates: int = 1,
+    fields: tuple[str, ...] = ("Front", "Back"),
 ) -> int:
     """A notetype as CrowdAnki imports it: random id, own name, the UUID key."""
     mm = col.models
     nt = mm.new(name)
     nt["crowdanki_uuid"] = NT_UUID
-    for field in ("Front", "Back"):
+    for field in fields:
         mm.add_field(nt, mm.new_field(field))
     for i in range(templates):
         template = mm.new_template(f"Card {i + 1}")
@@ -316,3 +321,153 @@ def test_crowdanki_root_deck_ambiguous_uses_name(
 
     assert new_sub.root_deck_anki_id is not None
     assert col.decks.name(DeckId(new_sub.root_deck_anki_id)) == "Hello World"
+
+
+# --- a CrowdAnki import over an Engrami install ---------------------------------
+
+
+def crowdanki_reimport(
+    col: Collection, guids: list[str], fields: tuple[str, ...] = ("Front", "Back")
+) -> int:
+    """What a CrowdAnki import does to notes Engrami installed.
+
+    It finds no notetype with its `crowdanki_uuid`, creates its own, and moves
+    the notes of its deck.json to it with "Change Note Type"
+    (`handle_model_update`): same note ids, same cards, review history kept.
+    """
+    mid = crowdanki_notetype(col, fields=fields)
+    new = col.models.get(NotetypeId(mid))
+    assert new is not None
+    for guid in guids:
+        note = must_note(col, guid)
+        old = col.models.get(note.mid)
+        assert old is not None
+        count = len(cast(list[object], old["flds"]))
+        fmap: dict[int, int | None] = {i: i for i in range(count)}
+        col.models.change(old, [note.id], new, fmap, {0: 0})
+    return mid
+
+
+def two_basic_deck(version: str = "1") -> CompiledDeck:
+    deck = crowdanki_deck(version)
+    deck["notes"].append(basic_note("hw-basic-2", "Bye", "Moon"))
+    return deck
+
+
+def test_followed_notes_moved_by_crowdanki_are_still_updated(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(crowdanki_deck(), png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    engrami_mid = sub1.notetype_ids["basic"]
+    note = must_note(col, "hw-basic-1")
+    cid, ivl, reps = review(col, note)
+    ca_mid = crowdanki_reimport(col, ["hw-basic-1"])
+    assert ca_mid != engrami_mid
+
+    deck = crowdanki_deck("2")
+    deck["notes"][0]["fields"]["Front"] = "Hello again"
+    deck["notes"].append(basic_note("hw-basic-3", "New", "note"))
+    server.publish(deck)
+    sub2, plan = run(col, server, sub1, profile_dir)
+
+    assert plan.skipped == ()
+    assert plan.counts.updated == 1
+    assert sub2.notetype_ids["basic"] == ca_mid
+    kept = must_note(col, "hw-basic-1")
+    assert (kept.id, kept.mid, kept["Front"]) == (note.id, ca_mid, "Hello again")
+    card = kept.cards()[0]
+    assert (card.id, card.ivl, card.reps) == (cid, ivl, reps)
+    # New notes go to the note type CrowdAnki uses, so its next import moves nothing.
+    assert must_note(col, "hw-basic-3").mid == ca_mid
+    assert scalar(col, "select count() from notes where guid = 'hw-basic-1'") == 1
+
+    server.publish(deck)
+    sub3, plan3 = run(col, server, sub2, profile_dir)
+    assert plan3.skipped == ()
+    assert (plan3.counts.created, plan3.counts.updated) == (0, 0)
+    assert sub3.notetype_ids["basic"] == ca_mid
+
+
+def test_notes_left_on_the_engrami_notetype_are_still_updated(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(two_basic_deck(), png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    engrami_mid = sub1.notetype_ids["basic"]
+    # The CrowdAnki release is older: it lacks hw-basic-2, which stays put.
+    ca_mid = crowdanki_reimport(col, ["hw-basic-1"])
+
+    deck = two_basic_deck("2")
+    deck["notes"][0]["fields"]["Front"] = "Hello again"
+    deck["notes"][3]["fields"]["Front"] = "Bye again"
+    server.publish(deck)
+    sub2, plan = run(col, server, sub1, profile_dir)
+
+    assert plan.skipped == ()
+    assert plan.counts.updated == 2
+    assert sub2.notetype_ids["basic"] == ca_mid
+    assert must_note(col, "hw-basic-1")["Front"] == "Hello again"
+    left = must_note(col, "hw-basic-2")
+    assert (left.mid, left["Front"]) == (engrami_mid, "Bye again")
+
+
+def test_crowdanki_notetype_with_other_fields_is_not_followed(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(crowdanki_deck(), png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    engrami_mid = sub1.notetype_ids["basic"]
+    ca_mid = crowdanki_reimport(col, ["hw-basic-1"], fields=("Front", "Back", "Note"))
+
+    server.publish(crowdanki_deck("2"))
+    sub2, plan = run(col, server, sub1, profile_dir)
+
+    assert sub2.notetype_ids["basic"] == engrami_mid
+    assert [(s.guid, s.reason) for s in plan.skipped] == [
+        ("hw-basic-1", "modified_locally")
+    ]
+    assert must_note(col, "hw-basic-1").mid == ca_mid
+
+
+def test_without_crowdanki_uuid_a_moved_note_is_not_followed(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(build_deck(), png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    engrami_mid = sub1.notetype_ids["basic"]
+    _ = crowdanki_reimport(col, ["hw-basic-1"])
+
+    server.publish(build_deck("2"))
+    sub2, plan = run(col, server, sub1, profile_dir)
+
+    assert sub2.notetype_ids["basic"] == engrami_mid
+    assert [(s.guid, s.reason) for s in plan.skipped] == [
+        ("hw-basic-1", "modified_locally")
+    ]
+
+
+def test_crowdanki_notetype_of_other_subscription_is_not_taken(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(crowdanki_deck(), png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    engrami_mid = sub1.notetype_ids["basic"]
+    ca_mid = crowdanki_reimport(col, ["hw-basic-1"])
+    deck_b = other_deck()
+    deck_b["notetypes"][0]["crowdanki_uuid"] = NT_UUID
+    server_b = FakeServer()
+    server_b.publish(deck_b, png_bytes())
+    did = col.decks.id("Other")
+    assert did is not None
+    _ = add_basic(col, ca_mid, int(did), "other-1")
+    sub_b, _ = run(col, server_b, other_sub(), profile_dir)
+    assert sub_b.notetype_ids["basic"] == ca_mid
+
+    server.publish(crowdanki_deck("2"))
+    sub2, plan = run(col, server, sub1, profile_dir)
+
+    assert sub2.notetype_ids["basic"] == engrami_mid
+    assert [(s.guid, s.reason) for s in plan.skipped] == [
+        ("hw-basic-1", "modified_locally")
+    ]
