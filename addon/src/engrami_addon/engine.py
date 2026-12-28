@@ -77,9 +77,21 @@ class LocalNotetype:
 
 @dataclass(frozen=True)
 class LocalState:
+    """The collection as the planner sees it.
+
+    `notetype_aliases` maps a deck notetype slug to the other notetypes Engrami
+    made for it (same marker, same structure) that still hold notes of the
+    edition: those notes stay followed, as if they were on the mapped one. It
+    happens when CrowdAnki moved part of the notes to its own notetype and the
+    subscription followed them there.
+    """
+
     notes_by_guid: dict[str, LocalNote]
     notetypes: dict[int, LocalNotetype]
     root_deck_exists: bool
+    notetype_aliases: Mapping[str, frozenset[int]] = field(
+        default_factory=dict[str, frozenset[int]]
+    )
 
 
 def received_missing_plan(deck: CompiledDeck, sub: Subscription) -> Plan:
@@ -588,7 +600,11 @@ class _Builder:
             _references(normalize_field(v)) & self.changed_media
             for v in n["fields"].values()
         )
-        same_notetype = loc.notetype_anki_id == self.mapped.get(n["notetype"])
+        same_notetype = loc.notetype_anki_id == self.mapped.get(
+            n["notetype"]
+        ) or loc.notetype_anki_id in self.local.notetype_aliases.get(
+            n["notetype"], frozenset()
+        )
 
         if prev is not None:
             local_fp = fingerprint(local_fields)
