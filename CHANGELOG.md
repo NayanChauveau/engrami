@@ -18,7 +18,12 @@ there that matter to users.
 
 ## [Unreleased]
 
-Nothing yet.
+Add-on 1.3.1, not yet on AnkiWeb; the library stays at 0.6.0.
+
+- **Add-on:** A deck you follow on Engrami keeps receiving updates after you import one of its
+  releases with CrowdAnki. CrowdAnki moves the notes to a note type of its own; Engrami now follows
+  them there, with their review history, instead of leaving them aside as "modified by you". New
+  notes go to that note type too, so a later CrowdAnki import has nothing to move.
 
 ## Add-on 1.3.0 - 2026-12-27
 

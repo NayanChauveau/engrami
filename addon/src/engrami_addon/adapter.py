@@ -164,7 +164,32 @@ def read_local_state(
         or _deck_exists(col, info.get("anki_id"))
         or _deck_by_crowdanki_uuid(col, info.get("crowdanki_uuid")) is not None
     )
-    return LocalState(notes, notetypes, root_exists)
+    return LocalState(notes, notetypes, root_exists, _aliases(col, deck, sub, wanted))
+
+
+def _aliases(
+    col: Collection, deck: CompiledDeck, sub: Subscription, mids: Iterable[int]
+) -> dict[str, frozenset[int]]:
+    """Per deck notetype, the other notetypes Engrami made for it (see LocalState).
+
+    Only notetypes holding notes of the deck are looked at, and only those with
+    this deck's marker for the slug and exactly its structure are kept.
+    """
+    dicts = [d for mid in mids if (d := col.models.get(NotetypeId(mid))) is not None]
+    out: dict[str, frozenset[int]] = {}
+    for nt in deck["notetypes"]:
+        mapped = sub.notetype_ids.get(nt["id"], nt.get("anki_id"))
+        marker = notetype_marker(deck, nt["id"])
+        found = frozenset(
+            cast(int, d["id"])
+            for d in dicts
+            if cast(int, d["id"]) != mapped
+            and (d.get(MARKER_KEY) or d.get(LEGACY_MARKER_KEY)) == marker
+            and _compatible(d, nt)
+        )
+        if found:
+            out[nt["id"]] = found
+    return out
 
 
 def browser_search(col: Collection, guids: Sequence[str]) -> str | None:
@@ -331,6 +356,33 @@ def _find_by_crowdanki_uuid(
     return holding[0] if len(holding) == 1 else None
 
 
+def _moved_by_crowdanki(
+    col: Collection,
+    deck: CompiledDeck,
+    nt: Notetype,
+    current: int,
+    exclude: frozenset[int],
+) -> int | None:
+    """The CrowdAnki notetype the notes of `current` were moved to, if any.
+
+    A CrowdAnki import over an Engrami install finds no notetype with its
+    `crowdanki_uuid`, creates its own and moves the notes of its release to
+    it. The subscription then follows that notetype, under the adoption rules:
+    it carries the deck notetype's UUID, holds a note of the edition, is the
+    only such candidate, has exactly the deck's structure, and belongs to no
+    other subscription. Nothing changes when `current` already carries the UUID.
+    """
+    uuid = nt.get("crowdanki_uuid")
+    current_dict = col.models.get(NotetypeId(current))
+    if uuid is None or current_dict is None or current_dict.get(CROWDANKI_KEY) == uuid:
+        return None
+    found = _find_by_crowdanki_uuid(col, deck, nt, exclude | {current})
+    if found is None:
+        return None
+    found_dict = col.models.get(NotetypeId(found))
+    return found if found_dict is not None and _compatible(found_dict, nt) else None
+
+
 def _deck_by_crowdanki_uuid(col: Collection, uuid: str | None) -> int | None:
     """The only regular deck carrying this `crowdanki_uuid`, if exactly one does."""
     if uuid is None:
@@ -361,17 +413,25 @@ def adopt_notetypes(
     Failing that, a deck notetype with a `crowdanki_uuid` adopts the notetype
     that CrowdAnki or Brain Brew installed with that UUID, if it holds notes of
     the edition, so those notes keep their review history and receive the
-    updates.
+    updates. The same rules move a mapped notetype to the CrowdAnki notetype
+    that a later CrowdAnki import moved the notes to (`_moved_by_crowdanki`).
     """
     ids = dict(sub.notetype_ids)
     for nt in deck["notetypes"]:
-        mapped = ids.get(nt["id"])
-        if mapped is not None and col.models.get(NotetypeId(mapped)) is not None:
-            continue
-        anki_id = nt.get("anki_id")
-        if anki_id is not None and col.models.get(NotetypeId(anki_id)) is not None:
-            continue
         excluded = (exclude or frozenset()) | frozenset(ids.values())
+        current = next(
+            (
+                mid
+                for mid in (ids.get(nt["id"]), nt.get("anki_id"))
+                if mid is not None and col.models.get(NotetypeId(mid)) is not None
+            ),
+            None,
+        )
+        if current is not None:
+            moved = _moved_by_crowdanki(col, deck, nt, current, excluded)
+            if moved is not None:
+                ids[nt["id"]] = moved
+            continue
         found = _find_by_marker(col, deck, nt, excluded)
         if found is None:
             found = _find_by_crowdanki_uuid(col, deck, nt, excluded)
