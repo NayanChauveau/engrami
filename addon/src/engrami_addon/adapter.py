@@ -162,7 +162,12 @@ def read_local_state(
     root_exists = (
         _deck_exists(col, sub.root_deck_anki_id)
         or _deck_exists(col, info.get("anki_id"))
-        or _deck_by_crowdanki_uuid(col, info.get("crowdanki_uuid")) is not None
+        or _deck_by_crowdanki_uuid(
+            col,
+            info.get("crowdanki_uuid"),
+            foreign_root_decks(read_catalog(col), sub),
+        )
+        is not None
     )
     return LocalState(notes, notetypes, root_exists, _aliases(col, deck, sub, wanted))
 
@@ -383,14 +388,31 @@ def _moved_by_crowdanki(
     return found if found_dict is not None and _compatible(found_dict, nt) else None
 
 
-def _deck_by_crowdanki_uuid(col: Collection, uuid: str | None) -> int | None:
-    """The only regular deck carrying this `crowdanki_uuid`, if exactly one does."""
+def foreign_root_decks(catalog: Catalog, sub: Subscription) -> frozenset[int]:
+    """Root deck ids of the other subscriptions of the catalog."""
+    return frozenset(
+        s.root_deck_anki_id
+        for s in catalog.subscriptions
+        if s.id != sub.id and s.root_deck_anki_id is not None
+    )
+
+
+def _deck_by_crowdanki_uuid(
+    col: Collection, uuid: str | None, exclude: frozenset[int] | None = None
+) -> int | None:
+    """The only regular deck carrying this `crowdanki_uuid`, if exactly one does.
+
+    Decks in `exclude` (other subscriptions' root decks) are never taken: an
+    edition sharing its deck UUID with one already followed gets its own deck.
+    """
     if uuid is None:
         return None
     found = [
         cast(int, d["id"])
         for d in col.decks.all()
-        if d.get(CROWDANKI_KEY) == uuid and not d.get("dyn")
+        if d.get(CROWDANKI_KEY) == uuid
+        and not d.get("dyn")
+        and cast(int, d["id"]) not in (exclude or frozenset())
     ]
     return found[0] if len(found) == 1 else None
 
@@ -494,7 +516,11 @@ class _Applier:
         Looked up by remembered id, deck `anki_id`, `crowdanki_uuid`, then name.
         """
         info = self.deck["deck"]
-        by_uuid = _deck_by_crowdanki_uuid(self.col, info.get("crowdanki_uuid"))
+        by_uuid = _deck_by_crowdanki_uuid(
+            self.col,
+            info.get("crowdanki_uuid"),
+            foreign_root_decks(self.catalog, self.sub),
+        )
         for did in (self.sub.root_deck_anki_id, info.get("anki_id"), by_uuid):
             if did is not None and _deck_exists(self.col, did):
                 return did, self.col.decks.name(DeckId(did))
@@ -549,6 +575,7 @@ class _Applier:
             bool(self.changes)
             or any(a.guid not in self.taken for a in self.creates)
             or any(a.change != "unchanged" for a in self.plan.notetype_actions)
+            or (self.root is not None and self._missing_uuid(self.root) is not None)
         )
 
     # notetypes
@@ -653,6 +680,36 @@ class _Applier:
             out[path] = int(did)
             self.merge()
         return out
+
+    def _missing_uuid(self, did: int) -> str | None:
+        """The deck `crowdanki_uuid` to write on the root deck `did`, if any.
+
+        A CrowdAnki import looks up each deck by its `crowdanki_uuid` and,
+        finding none, imports into a new "<name>_2" deck, which splits the
+        learner's deck in two. The root deck therefore gets the edition's UUID,
+        unless it already has one (never replaced) or another deck carries it:
+        CrowdAnki takes the first deck with the UUID, so it stays on one deck,
+        the root of the first edition followed among those sharing it.
+        """
+        uuid = self.deck["deck"].get("crowdanki_uuid")
+        if uuid is None:
+            return None
+        found = self.col.decks.get(DeckId(did), default=False)
+        if found is None or found.get("dyn") or CROWDANKI_KEY in found:
+            return None
+        if any(d.get(CROWDANKI_KEY) == uuid for d in self.col.decks.all()):
+            return None
+        return uuid
+
+    def write_root_uuid(self) -> None:
+        if self.root is None or (uuid := self._missing_uuid(self.root)) is None:
+            return
+        found = self.col.decks.get(DeckId(self.root), default=False)
+        if found is None:
+            return
+        found[CROWDANKI_KEY] = uuid
+        _ = self.col.decks.update_dict(found)
+        self.merge()
 
     # notes
 
@@ -766,6 +823,7 @@ class _Applier:
                 self.apply_notetype(action)
             extra = self.create_notes()
             self.change_notes()
+            self.write_root_uuid()
             new_sub = self.new_subscription(extra)
             self.persist(new_sub, undoable=True)
         except BaseException as error:

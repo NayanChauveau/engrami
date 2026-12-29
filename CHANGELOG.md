@@ -18,12 +18,22 @@ there that matter to users.
 
 ## [Unreleased]
 
-Add-on 1.3.1, not yet on AnkiWeb; the library stays at 0.6.0.
+Add-on 1.3.2, not yet on AnkiWeb; the library stays at 0.6.0.
+
+- **Add-on:** Importing a release with CrowdAnki no longer splits a deck you follow on Engrami in
+  two (a second "<name>_2" deck holding the imported cards). The deck Engrami installs now carries
+  the deck's CrowdAnki identifier, so CrowdAnki imports into it; a deck installed before gets it at
+  its next update. Sub-decks keep splitting: the format carries no identifier for them.
+
+## Add-on 1.3.1 - 2026-12-28
+
+Add-on only; the library stays at 0.6.0.
 
 - **Add-on:** A deck you follow on Engrami keeps receiving updates after you import one of its
   releases with CrowdAnki. CrowdAnki moves the notes to a note type of its own; Engrami now follows
   them there, with their review history, instead of leaving them aside as "modified by you". New
   notes go to that note type too, so a later CrowdAnki import has nothing to move.
+  ([#19](https://github.com/NayanChauveau/engrami/pull/19))
 
 ## Add-on 1.3.0 - 2026-12-27
 
