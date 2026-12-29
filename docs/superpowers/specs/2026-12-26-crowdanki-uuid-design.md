@@ -1,34 +1,34 @@
-# Adopter les installations CrowdAnki et Brain Brew (`crowdanki_uuid`)
+# Adopting CrowdAnki and Brain Brew installations (`crowdanki_uuid`)
 
-Validé par Nayan le 26 décembre 2026.
+Approved by Nayan on December 26, 2026.
 
-## Pourquoi
+## Why
 
-CrowdAnki donne au modèle de note et au deck un id Anki aléatoire dans chaque collection. L'add-on ne reconnaît un modèle existant que par `anki_id` ou par son propre marqueur, si bien qu'un apprenant qui a installé un deck par CrowdAnki et s'y abonne voit toutes ses notes ignorées (`foreign_note`). CrowdAnki garde pourtant une clé stable, `crowdanki_uuid`, au premier niveau du dict du modèle et du deck (`crowd_anki/utils/uuid.py`, `json_serializable.py`, CrowdAnki `861eb91`).
+CrowdAnki gives the note model and the deck a random Anki id in each collection. The add-on only recognizes an existing model by `anki_id` or by its own marker, so a learner who installed a deck through CrowdAnki and subscribes to it sees all their notes skipped (`foreign_note`). Yet CrowdAnki keeps a stable key, `crowdanki_uuid`, at the top level of the model and deck dict (`crowd_anki/utils/uuid.py`, `json_serializable.py`, CrowdAnki `861eb91`).
 
-## Objectifs et non-objectifs
+## Goals and non-goals
 
-- Un abonnement reprend le modèle CrowdAnki, et donc les notes existantes avec leur historique ; les éditions suivantes s'appliquent normalement.
-- Non-objectif : écrire `crowdanki_uuid` dans ce qu'Engrami crée ; changer le traitement des notes déjà différentes de l'édition au premier abonnement (`no_base_conflict`, inchangé).
-- Anti-objectif : prendre un modèle d'un autre abonnement, ou deviner entre plusieurs candidats.
+- A subscription takes over the CrowdAnki model, and so the existing notes with their history; the following editions apply normally.
+- Non-goal: writing `crowdanki_uuid` into what Engrami creates; changing how notes that already differ from the edition are handled at the first subscription (`no_base_conflict`, unchanged).
+- Anti-goal: taking a model from another subscription, or guessing between several candidates.
 
-## Approches
+## Approaches
 
-- **A (retenue)** : `notetypes[].crowdanki_uuid` et `deck.crowdanki_uuid`, chaînes optionnelles, même nom que dans CrowdAnki, sur le modèle de `anki_id`.
-- B : un objet générique `match: {…}`, surdimensionné pour un cas.
-- C : reconnaissance par le nom, sans changer le format ; fragile (renommages, doublons).
+- **A (chosen)**: `notetypes[].crowdanki_uuid` and `deck.crowdanki_uuid`, optional strings, same name as in CrowdAnki, modeled on `anki_id`.
+- B: a generic `match: {…}` object, oversized for one case.
+- C: recognition by name, without changing the format; fragile (renames, duplicates).
 
 ## Format
 
-- `crowdanki_uuid` : chaîne non vide, au plus 64 caractères, comparée telle quelle (pas de contrôle de forme : l'UUID de certains decks CrowdAnki n'est pas RFC valide). Ajoutée en engrami 0.5.0 ; un lecteur qui l'ignore ne perd rien (lecteurs non stricts : add-on, hub).
-- Spec, schéma JSON, vérificateur, types, `full.json`, exemples invalides.
+- `crowdanki_uuid`: non-empty string, at most 64 characters, compared as is (no shape check: the UUID of some CrowdAnki decks is not RFC-valid). Added in engrami 0.5.0; a reader that ignores it loses nothing (non-strict readers: add-on, hub).
+- Spec, JSON schema, validator, types, `full.json`, invalid examples.
 
 ## Add-on
 
-- Modèle : id mémorisé, puis `anki_id`, puis marqueur Engrami, puis `crowdanki_uuid`. Les ids d'autres abonnements sont exclus. Plusieurs candidats : celui qui contient déjà des notes de l'édition s'il est seul, sinon aucune adoption.
-- Structure incompatible après adoption : plan bloqué avec le message habituel (comme `anki_id`).
-- Deck racine : id mémorisé, `anki_id`, `crowdanki_uuid` (un seul deck non filtré), puis nom.
+- Model: remembered id, then `anki_id`, then Engrami marker, then `crowdanki_uuid`. The ids of other subscriptions are excluded. Several candidates: the one that already contains notes of the edition if it is the only one, otherwise no adoption.
+- Incompatible structure after adoption: plan blocked with the usual message (as with `anki_id`).
+- Root deck: remembered id, `anki_id`, `crowdanki_uuid` (a single non-filtered deck), then name.
 
 ## Tests
 
-Collection qui simule une installation CrowdAnki (UUID présent, id aléatoire, révisions) : adoption sans doublon, historique gardé, mise à jour suivante appliquée. Ambiguïtés, modèle d'un autre abonnement, deck renommé, vérificateur et schéma.
+A collection that simulates a CrowdAnki installation (UUID present, random id, reviews): adoption without duplicates, history kept, next update applied. Ambiguities, model from another subscription, renamed deck, validator and schema.

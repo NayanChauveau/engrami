@@ -1,242 +1,242 @@
-# Plugin Anki DeckDock (projet 3) : design du MVP
+# DeckDock Anki add-on (project 3): MVP design
 
-*24 novembre 2026. S'appuie sur le design général (`2026-11-24-deckdock-mvp-design.md`, §8 compris) et sur le format `spec/deckdock-1.md`.*
+*November 24, 2026. Builds on the overall design (`2026-11-24-deckdock-mvp-design.md`, including §8) and on the `spec/deckdock-1.md` format.*
 
-## 1. Intention
+## 1. Intent
 
-Le plugin est **le premier client** du format `deck.json`. Dans Anki Desktop, il s'abonne à un deck publié et l'installe directement depuis son `deck.json`, sans apkg ni boîte d'import. Il applique ensuite les mises à jour en gardant les révisions, et sans jamais écraser une modification locale sans prévenir.
+The add-on is **the first client** of the `deck.json` format. In Anki Desktop, it subscribes to a published deck and installs it directly from its `deck.json`, with no apkg and no import dialog. It then applies updates while keeping reviews, and without ever overwriting a local change without warning.
 
-Le MVP fait peu de choses, mais il les fait vraiment. Il se teste avec le deck Hello World de `deckdock-template`.
+The MVP does few things, but it really does them. It is tested with the Hello World deck from `deckdock-template`.
 
-**Boussole long terme (Nayan).** Un jour viendront nos propres applications de révision, mobile et ordinateur : libres, gratuites, modernes, avec le hub intégré et extensibles par des plugins. Les extensions Anki ne fonctionnent que sur ordinateur, ce qui fait un mur pour les utilisateurs mobiles. Ce n'est pas un plan, mais ça impose trois règles dès maintenant :
-1. le format et le futur hub restent indépendants d'Anki ;
-2. le **moteur de décision** du plugin (qu'est-ce qui change, qu'est-ce qui est en conflit) est du Python pur, sur des données simples, sans import d'Anki : il pourra être réutilisé ou porté ;
-3. seule une fine couche, l'**adaptateur Anki**, touche à la collection.
+**Long-term compass (Nayan).** One day our own study apps will come, mobile and desktop: free (as in freedom), free of charge, modern, with the hub built in and extensible through plugins. Anki add-ons only work on desktop, which is a wall for mobile users. This is not a plan, but it imposes three rules right now:
+1. the format and the future hub stay independent of Anki;
+2. the add-on's **decision engine** (what changes, what is in conflict) is pure Python, on plain data, without importing Anki: it can be reused or ported;
+3. only a thin layer, the **Anki adapter**, touches the collection.
 
-## 2. Objectifs, non-objectifs, anti-objectifs
+## 2. Goals, non-goals, anti-goals
 
-**Objectifs du MVP**
-- S'abonner à une **édition** d'un deck à partir de l'URL de son dépôt GitHub ou d'une **URL de base**.
-- Vérifier les mises à jour au démarrage (au plus une fois toutes les 24 h) et à la demande.
-- Montrer un **résumé avant d'appliquer**, puis appliquer en une seule opération Anki annulable.
-- Créer et mettre à jour notetypes, decks, notes (par GUID) et médias. Les révisions ne sont jamais touchées.
-- **Modifs locales, option 1** : une note modifiée localement depuis la dernière version reçue n'est pas mise à jour, et elle est signalée dans le résumé.
-- Valider chaque `deck.json` avec `deckdock.format` (mode non strict) avant de toucher à la collection.
+**MVP goals**
+- Subscribe to an **edition** of a deck from the URL of its GitHub repository or from a **base URL**.
+- Check for updates at startup (at most once every 24 h) and on demand.
+- Show a **summary before applying**, then apply in a single undoable Anki operation.
+- Create and update notetypes, decks, notes (by GUID) and media. Reviews are never touched.
+- **Local changes, option 1**: a note changed locally since the last received version is not updated, and it is flagged in the summary.
+- Validate each `deck.json` with `deckdock.format` (non-strict mode) before touching the collection.
 
-**Non-objectifs (feuille de route, dans l'ordre souhaité par Nayan)**
-1. **La comparaison en trois versions** (version reçue avant, ma version, nouvelle version), avec trois choix : *garder ma version*, *prendre la nouvelle*, *garder ma version et ne plus jamais me demander* (ce qui protège la note). Le MVP stocke déjà la version reçue de chaque note pour que ça se branche sans rien refaire.
-2. **Le compte sur le site du hub** : on s'abonne finement (decks, langues), et Anki télécharge tout automatiquement au démarrage.
-3. **Propositions de modifications** depuis Anki, transformées en PR, et signalements transformés en issues.
-4. **Mobile** : app compagnon Android via l'API d'AnkiDroid, ou nos propres applications (voir la boussole). La décision se prendra quand le hub aura des utilisateurs.
-- Hors MVP également : publication sur AnkiWeb (installation par fichier `.ankiaddon`), migration des decks apkg de Nayan, changements cassants de notetype, déplacement de notes entre sous-decks, options de deck (`deck.options`).
+**Non-goals (roadmap, in the order Nayan wants)**
+1. **The three-version comparison** (previously received version, my version, new version), with three choices: *keep my version*, *take the new one*, *keep my version and never ask me again* (which protects the note). The MVP already stores the received version of each note so this can plug in without redoing anything.
+2. **The account on the hub site**: you subscribe at a fine grain (decks, languages), and Anki downloads everything automatically at startup.
+3. **Change suggestions** from Anki, turned into PRs, and reports turned into issues.
+4. **Mobile**: an Android companion app through the AnkiDroid API, or our own apps (see the compass). The decision will be made when the hub has users.
+- Also outside the MVP: publishing on AnkiWeb (installation via a `.ankiaddon` file), migrating Nayan's apkg decks, breaking notetype changes, moving notes between subdecks, deck options (`deck.options`).
 
-**Anti-objectifs**
-- Écraser une modification locale sans prévenir.
-- Supprimer une note ou un historique de révision automatiquement.
-- Dépendre de l'API GitHub, ce qui exposerait aux limites de débit et nous lierait à GitHub : le plugin ne lit que des fichiers servis par HTTPS.
-- Toucher au Deck Manager existant : ce sont deux extensions séparées.
+**Anti-goals**
+- Overwriting a local change without warning.
+- Deleting a note or a review history automatically.
+- Depending on the GitHub API, which would expose us to rate limits and tie us to GitHub: the add-on only reads files served over HTTPS.
+- Touching the existing Deck Manager: these are two separate add-ons.
 
-## 3. Approches
+## 3. Approaches
 
 | Option | Verdict |
 |---|---|
-| **Extension Python qui applique le JSON via l'API de collection d'Anki** | **Retenue.** C'est la seule voie native, sans dépendance |
-| Passer par AnkiConnect | Écartée : exige une autre extension et une API locale |
-| Regénérer un apkg et l'importer | Écartée : ramène la boîte d'import et l'apkg, que le projet veut supprimer |
+| **Python add-on that applies the JSON through Anki's collection API** | **Chosen.** It is the only native path, with no dependency |
+| Going through AnkiConnect | Rejected: requires another add-on and a local API |
+| Regenerating an apkg and importing it | Rejected: brings back the import dialog and the apkg, which the project wants to get rid of |
 
-**Source des decks sans hub (décision de Nayan) : une branche `dist`.** La CI du dépôt de deck pousse `dist/` sur une branche `dist`. Le plugin s'abonne à une **URL de base d'édition**, qui contient `deck.json` et `media/<nom>`. Le jour où le hub existera, il fournira d'autres URLs de base, et le plugin ne changera pas.
+**Deck source without a hub (Nayan's decision): a `dist` branch.** The deck repository's CI pushes `dist/` to a `dist` branch. The add-on subscribes to an **edition base URL**, which contains `deck.json` and `media/<nom>`. The day the hub exists, it will provide other base URLs, and the add-on will not change.
 
-## 4. Où vit le code
+## 4. Where the code lives
 
-- **Code :** `deckdock/addon/` dans le monorepo, sous licence AGPL-3.0-or-later.
-- **Python et Anki :** Python ≥ 3.13, Anki ≥ 26.09 (`min_point_version 260900`, comme le Deck Manager).
-- **Bibliothèque embarquée.** La bibliothèque `deckdock` (`format/`, `guid.py`, `issues.py`, `__init__.py`) est **copiée dans le paquet au moment du build**, dans `deckdock_addon/vendor/deckdock/`. Ça marche parce qu'elle est stdlib-only. Un test vérifie que la copie embarquée est identique à `cli/src/deckdock`.
-- **Code repris du Deck Manager** (adapté, jamais importé depuis `anki-deckdock`) :
-  - téléchargement sécurisé : plafonds de taille, annulation, HTTPS uniquement ;
-  - ouverture de l'import en arrière-plan avec `QueryOp` / `CollectionOp` ;
-  - squelette de la fenêtre ;
-  - chaînes FR/EN : l'interface suit la langue d'Anki, en français si Anki est en français, en anglais sinon.
-- **Paquet :** `.ankiaddon` produit par la CI du monorepo. Nom affiché « DeckDock », paquet `deckdock_addon`.
+- **Code:** `deckdock/addon/` in the monorepo, under the AGPL-3.0-or-later license.
+- **Python and Anki:** Python ≥ 3.13, Anki ≥ 26.09 (`min_point_version 260900`, like the Deck Manager).
+- **Bundled library.** The `deckdock` library (`format/`, `guid.py`, `issues.py`, `__init__.py`) is **copied into the package at build time**, into `deckdock_addon/vendor/deckdock/`. This works because it is stdlib-only. A test checks that the bundled copy is identical to `cli/src/deckdock`.
+- **Code taken from the Deck Manager** (adapted, never imported from `anki-deckdock`):
+  - safe download: size caps, cancellation, HTTPS only;
+  - running the import in the background with `QueryOp` / `CollectionOp`;
+  - window skeleton;
+  - FR/EN strings: the interface follows Anki's language, in French if Anki is in French, in English otherwise.
+- **Package:** `.ankiaddon` produced by the monorepo CI. Display name "DeckDock", package `deckdock_addon`.
 
-**Découpage interne :**
+**Internal layout:**
 
 ```
 addon/
   src/deckdock_addon/
-    __init__.py          # point d'entrée Anki (n'importe aqt que si présent)
-    vendor/deckdock/     # copie au build, pas commitée (ou commitée + test d'égalité ; au builder de choisir)
-    sources.py           # URL → URL de base, lecture d'index.json et de deck.json (HTTP + ETag), médias
-    store.py             # abonnements (config de collection) + empreintes reçues (dossier des médias) + versions reçues (fichiers du profil)
-    engine.py            # MOTEUR PUR : (deck reçu, état local, versions reçues) → plan d'actions + résumé
-    adapter.py           # ADAPTATEUR ANKI : lit l'état local, exécute un plan dans une opération annulable
-    ui.py, strings.py    # fenêtre, dialogues, textes FR/EN
-  tests/                 # moteur et sources sans Anki ; adaptateur avec le paquet PyPI `anki` (Collection temporaire)
+    __init__.py          # Anki entry point (only imports aqt if present)
+    vendor/deckdock/     # copied at build, not committed (or committed + equality test; builder's choice)
+    sources.py           # URL → base URL, reading index.json and deck.json (HTTP + ETag), media
+    store.py             # subscriptions (collection config) + received fingerprints (media folder) + received versions (profile files)
+    engine.py            # PURE ENGINE: (received deck, local state, received versions) → action plan + summary
+    adapter.py           # ANKI ADAPTER: reads local state, runs a plan in an undoable operation
+    ui.py, strings.py    # window, dialogs, FR/EN texts
+  tests/                 # engine and sources without Anki; adapter with the PyPI `anki` package (temporary Collection)
 ```
 
-## 5. Comportement détaillé
+## 5. Detailed behavior
 
-### 5.1 Publication côté dépôt de deck (modification de `deckdock-template`)
+### 5.1 Publishing on the deck repository side (change to `deckdock-template`)
 
-- **Déclenchement.** Sur un push vers `main` uniquement (jamais sur une PR), après `deckdock check`, la CI publie `dist/` sur la branche `dist`. C'est un **commit orphelin écrasé à chaque fois** : on ne garde pas d'historique des builds, pour que le dépôt ne gonfle pas avec les médias. Le job a la permission `contents: write`.
-- **Index des éditions.** La CI ajoute à la racine de la branche un `index.json` :
+- **Trigger.** On a push to `main` only (never on a PR), after `deckdock check`, the CI publishes `dist/` to the `dist` branch. It is an **orphan commit overwritten every time**: no history of builds is kept, so the repository does not bloat with media. The job has the `contents: write` permission.
+- **Editions index.** The CI adds an `index.json` at the root of the branch:
 
   ```json
   {"format": "deckdock-index/1",
    "editions": [{"edition": "fr", "name": "…", "language": ["fr"], "version": "…"}]}
   ```
 
-  Il est généré à partir des `*/deck.json`. `check_dist` ignore les fichiers à la racine. La spec `deckdock-1.md` gagne une courte section facultative, « Publishing layout », qui décrit `index.json` et la disposition `<base>/<edition>/deck.json` + `<base>/<edition>/media/<filename>`.
-- **URL de base d'une édition GitHub :** `https://raw.githubusercontent.com/<owner>/<repo>/dist/<edition>/`.
+  It is generated from the `*/deck.json` files. `check_dist` ignores files at the root. The `deckdock-1.md` spec gains a short optional section, "Publishing layout", which describes `index.json` and the layout `<base>/<edition>/deck.json` + `<base>/<edition>/media/<filename>`.
+- **Base URL of a GitHub edition:** `https://raw.githubusercontent.com/<owner>/<repo>/dist/<edition>/`.
 
-### 5.2 S'abonner
+### 5.2 Subscribing
 
-- **Fenêtre Outils → DeckDock**, bouton **Ajouter**. On colle soit :
-  - l'URL d'un dépôt GitHub (`https://github.com/<owner>/<repo>`) : le plugin lit `index.json` et propose les éditions dans une liste ;
-  - une URL de base HTTPS d'édition (qui se termine par `/`) : le plugin lit directement `deck.json`.
-- **Un abonnement = une édition.**
-- **Refus :**
-  - même `deck.id` et même édition déjà suivis ;
-  - **une autre édition du même `deck.id` déjà suivie**, si les deux partagent des GUID. La spec l'interdit, puisqu'un GUID est unique dans toute une collection Anki. Le message propose de remplacer l'abonnement existant.
-- Après l'ajout, on enchaîne immédiatement sur une vérification et le résumé d'installation.
+- **Tools → DeckDock window**, **Add** button. You paste either:
+  - the URL of a GitHub repository (`https://github.com/<owner>/<repo>`): the add-on reads `index.json` and offers the editions in a list;
+  - an HTTPS edition base URL (ending with `/`): the add-on reads `deck.json` directly.
+- **One subscription = one edition.**
+- **Refused:**
+  - same `deck.id` and same edition already followed;
+  - **another edition of the same `deck.id` already followed**, if the two share GUIDs. The spec forbids it, since a GUID is unique across a whole Anki collection. The message offers to replace the existing subscription.
+- After adding, it immediately goes on to a check and the installation summary.
 
-### 5.3 Vérifier
+### 5.3 Checking
 
-- **Requête.** `GET <base>/deck.json`, avec `If-None-Match` si un ETag est connu. Une réponse 304 signifie qu'il n'y a rien de neuf.
-- **Mise à jour disponible** si `deck.version` diffère de la version installée. La version est une chaîne opaque, on ne la trie pas.
-- **Fréquence.** Au démarrage du profil, en arrière-plan, au plus une fois par 24 h et par abonnement. Le bouton **Vérifier** ignore ce délai.
-- **Erreurs** (hors ligne, 404, JSON invalide, `check_deck` en échec, taille dépassée) : elles s'affichent dans la colonne d'état et ne bloquent jamais Anki.
-- **Plafonds :**
-  - `deck.json` : 64 Mio ;
-  - médias : ceux du format (10 Mio par fichier, 500 Mio par édition) ;
-  - redirections HTTPS seulement, sans changer de schéma.
+- **Request.** `GET <base>/deck.json`, with `If-None-Match` if an ETag is known. A 304 response means there is nothing new.
+- **Update available** if `deck.version` differs from the installed version. The version is an opaque string; it is not sorted.
+- **Frequency.** At profile startup, in the background, at most once per 24 h and per subscription. The **Check** button ignores this delay.
+- **Errors** (offline, 404, invalid JSON, failing `check_deck`, size exceeded): they are shown in the status column and never block Anki.
+- **Caps:**
+  - `deck.json`: 64 MiB;
+  - media: those of the format (10 MiB per file, 500 MiB per edition);
+  - HTTPS redirects only, without changing scheme.
 
-### 5.4 Plan et résumé (moteur pur)
+### 5.4 Plan and summary (pure engine)
 
-**Entrées du moteur :**
-- le `deck.json` reçu, déjà validé ;
-- l'état local des notes de l'abonnement (GUID → champs, tags, note existante ou non) ;
-- les **versions reçues** de la dernière application (GUID → champs et tags tels que reçus) ;
-- l'état local des notetypes de l'abonnement.
+**Engine inputs:**
+- the received `deck.json`, already validated;
+- the local state of the subscription's notes (GUID → fields, tags, whether the note exists);
+- the **received versions** from the last application (GUID → fields and tags as received);
+- the local state of the subscription's notetypes.
 
-**Règles, par note du deck reçu :**
+**Rules, per note of the received deck:**
 
-La détection repose sur l'**empreinte reçue** de chaque note : un hash court des champs tels que reçus, avec les noms de médias d'origine. Elle est **synchronisée** par un fichier du dossier des médias, que la synchronisation des médias d'AnkiWeb recopie (§5.6). Un second ordinateur sait donc lui aussi ce qui a été reçu.
-
-| Situation | Action |
-|---|---|
-| GUID inconnu de l'abonnement et absent de la collection | **Créer** la note dans `<racine>::<deck>` |
-| GUID connu de l'abonnement (empreinte reçue existante) mais absent de la collection | **Ne pas recréer** : l'utilisateur l'a supprimée. La signaler comme « supprimée par toi » |
-| Présent, et l'empreinte des champs locaux est égale à l'empreinte reçue (pas de modif locale) | **Mettre à jour** les champs si la nouvelle version diffère, sinon rien |
-| Présent, et l'empreinte des champs locaux diffère de l'empreinte reçue (modif locale) | **Ne rien toucher**, et signaler la note comme « modifiée par toi » |
-| Présent, mais sans empreinte reçue (note déjà là avant l'abonnement, par exemple un ancien import apkg) | Si son notetype n'est pas celui que l'abonnement gère pour cette note : **conflit « note déjà présente ailleurs »**, la note n'est pas touchée. Sinon : si les champs locaux sont égaux aux nouveaux, rien, et on enregistre l'empreinte ; sinon conflit, la note n'est pas touchée et elle est signalée |
-| GUID présent dans les empreintes reçues mais absent du nouveau deck | **Retirer** : ajouter le tag `DeckDock::Deleted`, sans jamais supprimer |
-
-Les notes en conflit restent signalées à chaque mise à jour tant qu'elles diffèrent. Leur résolution (garder, prendre, ne plus demander) fait partie de la comparaison en trois versions de la feuille de route. Avant de créer une note, l'adaptateur **vérifie lui-même** que le GUID est libre, car `col.add_note` ne l'impose pas.
-
-- **Tags.** On ne compare pas les tags pour détecter une modif locale. Les tags de l'utilisateur (`marked`, `leech`, les siens) ne comptent donc pas comme une modification. À la mise à jour, les tags venant du deck remplacent les tags *précédemment reçus*, et ceux ajoutés par l'utilisateur sont conservés.
-- **Sous-decks.** Les nouvelles notes vont dans le chemin indiqué. Les notes existantes ne sont **pas déplacées**, l'utilisateur ayant pu ranger ses cartes autrement.
-
-**Règles pour les notetypes**, par notetype utilisé :
+Detection relies on each note's **received fingerprint**: a short hash of the fields as received, with the original media names. It is **synced** through a file in the media folder, which AnkiWeb's media sync copies over (§5.6). A second computer therefore also knows what was received.
 
 | Situation | Action |
 |---|---|
-| Inconnu localement | **Créer** le notetype et mémoriser la correspondance `id` → id Anki dans l'abonnement. Avec `anki_id`, réutiliser ce notetype s'il existe, sinon le créer avec cet id (voir les notes d'API). Nom Anki : `<deck.name> (<édition>) · <notetype.name>`, car Anki renomme automatiquement les doublons de nom. Ensuite, on retrouve le notetype par son id mémorisé, jamais par son nom |
-| Connu, **même structure** : mêmes champs dans le même ordre, même nombre de templates, même `kind` | **Mettre à jour** les templates (associés **par position** : noms, recto, verso) et le CSS si changés |
-| **Champ(s) ajouté(s) à la fin**, le reste de la structure étant identique | **Accepté avec confirmation** (comme AnkiHub). Le résumé affiche un avertissement : « Cette mise à jour ajoute un champ au type de carte *X*. Anki demandera une synchronisation complète : synchronise d'abord tes autres appareils (téléphone, tablette), puis confirme. » Il propose deux boutons, **Confirmer et appliquer** et **Plus tard**. Sans confirmation, l'abonnement reste sur l'ancienne version. Les champs sont ajoutés, puis les templates et le CSS sont mis à jour |
-| **Autre changement de structure** : champ supprimé, renommé ou réordonné ; template ajouté ou supprimé ; `kind` changé | **Refuser toute la mise à jour** de l'abonnement, avec un message clair (« changement de structure non pris en charge par cette version de DeckDock »). La suppression d'un template supprime ses cartes et leur historique, et un renommage est indiscernable d'une suppression suivie d'un ajout |
+| GUID unknown to the subscription and absent from the collection | **Create** the note in `<racine>::<deck>` |
+| GUID known to the subscription (received fingerprint exists) but absent from the collection | **Do not recreate**: the user deleted it. Flag it as "deleted by you" |
+| Present, and the fingerprint of the local fields equals the received fingerprint (no local change) | **Update** the fields if the new version differs, otherwise nothing |
+| Present, and the fingerprint of the local fields differs from the received fingerprint (local change) | **Touch nothing**, and flag the note as "changed by you" |
+| Present, but with no received fingerprint (note already there before the subscription, for example an old apkg import) | If its notetype is not the one the subscription manages for this note: **"note already present elsewhere" conflict**, the note is not touched. Otherwise: if the local fields equal the new ones, nothing, and the fingerprint is recorded; otherwise conflict, the note is not touched and it is flagged |
+| GUID present in the received fingerprints but absent from the new deck | **Retire**: add the `DeckDock::Deleted` tag, without ever deleting |
 
-Si l'utilisateur a modifié lui-même les templates d'un notetype géré par DeckDock, le MVP **écrase** les templates et le CSS. Le résumé le dit, et la protection des templates fera partie de la feuille de route.
+Notes in conflict stay flagged at each update as long as they differ. Resolving them (keep, take, never ask again) is part of the three-version comparison on the roadmap. Before creating a note, the adapter **checks itself** that the GUID is free, because `col.add_note` does not enforce it.
 
-**Résumé affiché** : « *Nom du deck (fr)* — 3 nouvelles, 5 mises à jour, 1 retirée, 2 modifiées par toi (non mises à jour), notetypes : 1 mis à jour », suivi de la liste dépliable des notes modifiées localement (début du premier champ, avec un lien « Ouvrir dans le navigateur » ; Anki n'a pas de recherche sur le GUID, donc au clic le plugin retrouve les ids des notes par leur GUID et recherche `nid:…` ; les notes supprimées par l'utilisateur n'ont rien à montrer et sont ignorées). Les boutons sont **Appliquer** et **Plus tard**.
+- **Tags.** Tags are not compared to detect a local change. The user's tags (`marked`, `leech`, their own) therefore do not count as a change. On update, the tags coming from the deck replace the *previously received* tags, and those added by the user are kept.
+- **Subdecks.** New notes go to the indicated path. Existing notes are **not moved**, since the user may have organized their cards differently.
 
-### 5.5 Appliquer (adaptateur Anki)
+**Rules for notetypes**, per notetype used:
 
-- **Médias en premier, hors de l'opération sur la collection.**
-  - `deck.json` et les médias manquants sont téléchargés en arrière-plan, sans tenir la collection (`QueryOp` sans collection) : Anki reste utilisable pendant le téléchargement. Ensuite, une seule `CollectionOp` recalcule le plan sur la collection actuelle, écrit les médias (sauf si le plan est bloqué ou attend une confirmation) puis applique.
-  - Le plugin **n'écrase jamais** un fichier du dossier média : un autre deck peut utiliser le même nom.
-  - Chaque abonnement garde une **table des médias** (synchronisée, §5.6) : nom d'origine → (sha256 reçu, nom local dans Anki).
-  - Seuls les médias absents de la table, ou dont le sha256 reçu a changé, sont téléchargés depuis `<base>/media/<nom encodé>`. Le sha256 et la taille sont vérifiés.
-  - L'écriture passe par `col.media.write_data`. Anki renvoie le même nom si le contenu est identique, et un autre nom (`nom-<sha1>.ext`) si un fichier différent porte déjà ce nom. C'est **toujours** le cas quand une image change de contenu.
-  - Le nom local renvoyé est enregistré dans la table, et les références sont réécrites (nom d'origine → nom local) dans **les champs, les templates et le CSS** que le plugin écrit pour cette édition.
-  - Les empreintes reçues sont calculées sur les **noms d'origine**. Pour comparer, on remplace dans les champs locaux les noms locaux par les noms d'origine, ce qui évite qu'une note avec image paraisse « modifiée par toi ».
-  - Si un téléchargement échoue, rien n'est appliqué.
-- **Une seule opération annulable** (`CollectionOp`, entrée d'annulation « DeckDock : mise à jour de *nom* ») : notetypes, decks, puis notes. Les nouvelles notes reçoivent le GUID imposé.
-- **Après succès :**
-  - on enregistre les versions reçues des notes effectivement appliquées ou confirmées identiques ;
-  - les notes en conflit gardent leur ancienne version reçue, pour pouvoir être résolues plus tard ;
-  - on met à jour la version installée (config synchronisée), puis l'ETag et la version vue (état local, §5.6).
-- **Rien n'est jamais supprimé**, ni note, ni carte, ni média.
-- **Deck racine.** Il est créé avec `deck.name` et son id Anki est mémorisé. Si l'utilisateur le renomme, le plugin suit l'id. Avec `deck.anki_id`, on réutilise ce deck s'il existe. Sinon on le crée avec un nouvel id : Anki n'accepte pas d'id imposé pour un deck.
+| Situation | Action |
+|---|---|
+| Unknown locally | **Create** the notetype and remember the `id` → Anki id mapping in the subscription. With `anki_id`, reuse that notetype if it exists, otherwise create it with that id (see the API notes). Anki name: `<deck.name> (<édition>) · <notetype.name>`, because Anki automatically renames duplicate names. After that, the notetype is found by its remembered id, never by its name |
+| Known, **same structure**: same fields in the same order, same number of templates, same `kind` | **Update** the templates (matched **by position**: names, front, back) and the CSS if changed |
+| **Field(s) added at the end**, the rest of the structure being identical | **Accepted with confirmation** (a common practice for shared decks). The summary shows a warning: "This update adds a field to the card type *X*. Anki will ask for a full sync: sync your other devices first (phone, tablet), then confirm." It offers two buttons, **Confirm and apply** and **Later**. Without confirmation, the subscription stays on the old version. The fields are added, then the templates and the CSS are updated |
+| **Other structure change**: field deleted, renamed or reordered; template added or deleted; `kind` changed | **Refuse the whole update** of the subscription, with a clear message ("structure change not supported by this version of DeckDock"). Deleting a template deletes its cards and their history, and a rename is indistinguishable from a deletion followed by an addition |
 
-**Notes d'API, vérifiées sur `anki` 26.9.4 :**
-- **Notetype avec id imposé :** `col.models.update(nt, preserve_usn=True)` après avoir fixé `nt["id"]`. `models.add` ou `add_dict` avec un id non nul font planter Anki.
-- **GUID :** fixer `note.guid` avant `col.add_note` fonctionne. L'unicité n'est pas vérifiée par Anki, c'est à l'adaptateur de le faire.
-- **Annulation :** une seule entrée d'annulation (`add_custom_undo_entry` + `merge_undo_entries`) couvrant notetypes, decks et notes est bien annulée en entier par `col.undo()`.
-- **Sans changement de schéma :** modifier le texte d'un template ou le CSS ne change pas `col.scm`. Ajouter un champ ou un template le change, d'où le refus des changements de structure.
+If the user has themselves changed the templates of a notetype managed by DeckDock, the MVP **overwrites** the templates and the CSS. The summary says so, and protecting templates will be part of the roadmap.
 
-### 5.6 Stockage local
+**Summary shown**: "*Deck name (fr)* — 3 new, 5 updated, 1 retired, 2 changed by you (not updated), notetypes: 1 updated", followed by the expandable list of locally changed notes (start of the first field, with an "Open in browser" link; Anki has no search on GUID, so on click the add-on finds the note ids by their GUID and searches `nid:…`; notes deleted by the user have nothing to show and are skipped). The buttons are **Apply** and **Later**.
 
-- **Abonnements (synchronisés).** Dans la config de la collection, clé `deckdock` (JSON versionné, comme le Deck Manager), ce qui les synchronise via AnkiWeb. Pour chaque abonnement :
-  - identité et source : `id`, `source_url` (dépôt ou base), `base_url`, `deck_id`, `edition`, `name` ;
-  - suivi : `installed_version` ;
-  - correspondances : `root_deck_anki_id`, `notetype_ids` (slug → id Anki), `media` (nom d'origine → sha256 reçu et nom local).
+### 5.5 Applying (Anki adapter)
 
-  La config reste petite (quelques Ko) : Anki l'envoie en entier à chaque synchronisation.
+- **Media first, outside the collection operation.**
+  - `deck.json` and the missing media are downloaded in the background, without holding the collection (`QueryOp` without collection): Anki stays usable during the download. Then a single `CollectionOp` recomputes the plan on the current collection, writes the media (unless the plan is blocked or awaiting confirmation) and then applies.
+  - The add-on **never overwrites** a file in the media folder: another deck may use the same name.
+  - Each subscription keeps a **media table** (synced, §5.6): original name → (received sha256, local name in Anki).
+  - Only media absent from the table, or whose received sha256 has changed, are downloaded from `<base>/media/<nom encodé>`. The sha256 and the size are checked.
+  - Writing goes through `col.media.write_data`. Anki returns the same name if the content is identical, and another name (`nom-<sha1>.ext`) if a different file already has that name. This is **always** the case when an image's content changes.
+  - The returned local name is recorded in the table, and references are rewritten (original name → local name) in **the fields, the templates and the CSS** that the add-on writes for this edition.
+  - The received fingerprints are computed on the **original names**. To compare, local names in the local fields are replaced with the original names, which keeps a note with an image from looking "changed by you".
+  - If a download fails, nothing is applied.
+- **A single undoable operation** (`CollectionOp`, undo entry "DeckDock: update of *name*"): notetypes, decks, then notes. New notes get the imposed GUID.
+- **After success:**
+  - the received versions of the notes actually applied or confirmed identical are recorded;
+  - notes in conflict keep their old received version, so they can be resolved later;
+  - the installed version is updated (synced config), then the ETag and the seen version (local state, §5.6).
+- **Nothing is ever deleted**, neither note, nor card, nor media.
+- **Root deck.** It is created with `deck.name` and its Anki id is remembered. If the user renames it, the add-on follows the id. With `deck.anki_id`, that deck is reused if it exists. Otherwise it is created with a new id: Anki does not accept an imposed id for a deck.
 
-  Elle ne change qu'à l'ajout, au retrait et à l'application d'un abonnement. La synchronisation garde la valeur la plus récente de toute la clé : si une simple vérification la réécrivait, un ordinateur en retard pourrait ramener l'ancienne `installed_version` par-dessus une application faite ailleurs.
-- **État des vérifications (local).** `etag`, `last_checked_at`, `last_error` et `available_version` (la dernière version vue sur le serveur, qui peut être la version installée) changent à chaque vérification : ils restent sur cet ordinateur, dans `<profil>/deckdock/state.json`, par id d'abonnement, écrit de façon atomique. Un fichier absent ou illisible équivaut à « jamais vérifié ».
-- **Empreintes reçues (synchronisées).** Dans le dossier des médias de la collection : `_deckdock_<deck_id>_<edition>.json`, au format `deckdock-received/1`. Dans le nom, tout caractère autre que lettre minuscule ASCII, chiffre, `-` ou `.` est encodé en `%XX` (UTF-8), ce qui donne un nom valable sous Windows et insensible à la casse ; un nom de plus de 120 octets (que la synchronisation des médias ignorerait) est remplacé par `_deckdock_<hash>.json`. Pour chaque version installée, on garde un instantané `received` (GUID → empreinte reçue : un hash court des champs reçus et la liste des tags reçus). `latest` désigne le dernier instantané écrit, et on n'en garde que deux : celui qui vient d'être écrit et celui de la version installée juste avant (la base de la mise à jour). La synchronisation des médias d'AnkiWeb recopie ce fichier, et « Vérifier les médias » le garde parce que son nom commence par `_`. C'est de l'ordre de quelques centaines de Ko pour 10 000 notes. Un second ordinateur reconnaît donc les modifs locales, les suppressions et les retraits exactement comme le premier.
-  - Le fichier est lu avant chaque plan, avec l'instantané de `installed_version` (à défaut `latest`). Un abonnement pas encore installé (`installed_version` vide) prend l'instantané `latest` du fichier s'il existe : c'est la base laissée par un abonnement retiré de la même édition. Sans fichier, il n'a rien reçu. Exception : si le fichier indique (`first_install`) que c'est cet abonnement-là qui a fait la première installation, c'est que cette installation a été annulée, et il repart de l'instantané dont elle était partie (ou de rien). Si un abonnement installé n'a pas de fichier utilisable (absent, illisible, d'un autre deck, ou sans instantané), la synchronisation des médias ne l'a sans doute pas encore apporté : le plan est bloqué avec le message « Les données de suivi de ce deck ne sont pas encore arrivées sur cet ordinateur. Synchronise Anki (médias compris), puis réessaie. » Planifier sans base recréerait les notes supprimées par l'utilisateur. Il est écrit après une application réussie, hors de l'étape d'annulation, et seulement si son contenu change. Si l'écriture échoue, la mise à jour reste faite et l'erreur est journalisée.
-  - **Tolérance au catalogue en retard.** Si l'empreinte d'une note locale diffère de celle de l'instantané installé mais égale celle de l'instantané `latest`, la note est considérée comme non modifiée, avec l'entrée de `latest` comme base. Cela couvre un catalogue synchronisé qui indique une version plus ancienne que celle appliquée sur un autre ordinateur.
-  - Annuler une mise à jour rétablit `installed_version` dans la config mais pas le fichier ; l'instantané de la version précédente sert alors de base, d'où une clé par version. Garder la base (et non le `latest` précédent) couvre aussi deux annulations successives.
-  - Le fichier est rattaché au deck et à l'édition, pas à l'abonnement : retirer puis rajouter la même édition retrouve sa base (les notes supprimées par l'utilisateur ne sont pas recréées, ses notes modifiées restent « modifiées par toi »). Retirer un abonnement ne le supprime pas. Une première installation enregistre `first_install` (id de l'abonnement et version de départ, gardée comme base), pour qu'annuler cette installation puis la refaire recrée bien les notes.
-- **Versions reçues complètes (locales).** Dans le dossier du profil : `<profil>/deckdock/<abonnement>.json` (GUID → champs reçus en entier). Elles ne servent qu'à la future comparaison en trois versions, et leur absence ne gêne jamais le MVP.
-- **Retirer un abonnement** : on arrête le suivi et on supprime le fichier de versions reçues. Le deck et les notes restent dans Anki.
+**API notes, verified on `anki` 26.9.4:**
+- **Notetype with an imposed id:** `col.models.update(nt, preserve_usn=True)` after setting `nt["id"]`. `models.add` or `add_dict` with a non-zero id crash Anki.
+- **GUID:** setting `note.guid` before `col.add_note` works. Uniqueness is not checked by Anki; it is up to the adapter to do it.
+- **Undo:** a single undo entry (`add_custom_undo_entry` + `merge_undo_entries`) covering notetypes, decks and notes is indeed undone in full by `col.undo()`.
+- **No schema change:** changing a template's text or the CSS does not change `col.scm`. Adding a field or a template does, hence the refusal of structure changes.
+
+### 5.6 Local storage
+
+- **Subscriptions (synced).** In the collection config, key `deckdock` (versioned JSON, like the Deck Manager), which syncs them through AnkiWeb. For each subscription:
+  - identity and source: `id`, `source_url` (repository or base), `base_url`, `deck_id`, `edition`, `name`;
+  - tracking: `installed_version`;
+  - mappings: `root_deck_anki_id`, `notetype_ids` (slug → Anki id), `media` (original name → received sha256 and local name).
+
+  The config stays small (a few KB): Anki sends it in full at each sync.
+
+  It only changes when a subscription is added, removed or applied. Sync keeps the most recent value of the whole key: if a mere check rewrote it, a computer that is behind could bring back the old `installed_version` over an application done elsewhere.
+- **Check state (local).** `etag`, `last_checked_at`, `last_error` and `available_version` (the last version seen on the server, which may be the installed version) change at each check: they stay on this computer, in `<profil>/deckdock/state.json`, per subscription id, written atomically. A missing or unreadable file is equivalent to "never checked".
+- **Received fingerprints (synced).** In the collection's media folder: `_deckdock_<deck_id>_<edition>.json`, in the `deckdock-received/1` format. In the name, any character other than an ASCII lowercase letter, a digit, `-` or `.` is encoded as `%XX` (UTF-8), which gives a name that is valid on Windows and case-insensitive; a name longer than 120 bytes (which media sync would ignore) is replaced with `_deckdock_<hash>.json`. For each installed version, a `received` snapshot is kept (GUID → received fingerprint: a short hash of the received fields and the list of received tags). `latest` points to the last snapshot written, and only two are kept: the one just written and the one of the version installed just before (the base of the update). AnkiWeb's media sync copies this file over, and "Check Media" keeps it because its name starts with `_`. It is on the order of a few hundred KB for 10,000 notes. A second computer therefore recognizes local changes, deletions and retirements exactly like the first.
+  - The file is read before each plan, with the snapshot of `installed_version` (failing that, `latest`). A subscription not yet installed (empty `installed_version`) takes the file's `latest` snapshot if it exists: this is the base left by a removed subscription of the same edition. Without a file, it has received nothing. Exception: if the file indicates (`first_install`) that it was this very subscription that did the first installation, then that installation was undone, and it starts again from the snapshot it had started from (or from nothing). If an installed subscription has no usable file (missing, unreadable, from another deck, or without a snapshot), media sync has probably not brought it yet: the plan is blocked with the message "This deck's tracking data has not reached this computer yet. Sync Anki (media included), then try again." Planning without a base would recreate the notes deleted by the user. It is written after a successful application, outside the undo step, and only if its content changes. If the write fails, the update stays done and the error is logged.
+  - **Tolerance for a lagging catalog.** If a local note's fingerprint differs from the one in the installed snapshot but equals the one in the `latest` snapshot, the note is considered unchanged, with the `latest` entry as its base. This covers a synced catalog that indicates an older version than the one applied on another computer.
+  - Undoing an update restores `installed_version` in the config but not the file; the snapshot of the previous version then serves as the base, hence one key per version. Keeping the base (and not the previous `latest`) also covers two successive undos.
+  - The file is tied to the deck and the edition, not to the subscription: removing and then re-adding the same edition finds its base again (notes deleted by the user are not recreated, their changed notes stay "changed by you"). Removing a subscription does not delete it. A first installation records `first_install` (subscription id and starting version, kept as the base), so that undoing that installation and then redoing it does recreate the notes.
+- **Full received versions (local).** In the profile folder: `<profil>/deckdock/<abonnement>.json` (GUID → full received fields). They are only used for the future three-version comparison, and their absence never hinders the MVP.
+- **Removing a subscription**: tracking stops and the received-versions file is deleted. The deck and the notes stay in Anki.
 
 ### 5.7 Interface
 
-**Fenêtre principale (Outils → DeckDock) :**
+**Main window (Tools → DeckDock):**
 
 ```
- Deck              Édition  Version              État                 [Ajouter]
- Mon premier deck  fr       2026-11-24T…+a094cc5  À jour               [Vérifier]
- Mon premier deck* en       …                     Mise à jour dispo.   [Appliquer]
-                                                                       [Ouvrir la source]
-                                                                       [Retirer]
+ Deck              Edition  Version              Status               [Add]
+ Mon premier deck  fr       2026-11-24T…+a094cc5  Up to date           [Check]
+ Mon premier deck* en       …                     Update avail.        [Apply]
+                                                                       [Open source]
+                                                                       [Remove]
 ```
 
-- **Dialogue d'ajout** : un champ URL, puis une liste des éditions.
-- **Dialogue de résumé** : voir §5.4.
-- **Au démarrage**, si des mises à jour sont disponibles, le dialogue de résumé s'ouvre (une section par abonnement), avec **Appliquer** ou **Plus tard**.
+- **Add dialog**: a URL field, then a list of editions.
+- **Summary dialog**: see §5.4.
+- **At startup**, if updates are available, the summary dialog opens (one section per subscription), with **Apply** or **Later**.
 
-## 6. Tests et critère de réussite
+## 6. Tests and success criterion
 
-- **Moteur :** tests unitaires purs pour toutes les lignes des tableaux du §5.4, plus les tags et le cas « aucune version reçue ».
-- **Adaptateur :** tests d'intégration avec le paquet PyPI `anki` (26.9.x) sur une collection temporaire. On installe le Hello World, on applique une mise à jour qui modifie, ajoute et retire des notes, on vérifie que les révisions d'une carte sont intactes, qu'une note modifiée localement n'est pas touchée et que l'opération est annulable.
-- **Sources :** HTTP simulé (ETag, 304, erreurs, tailles, redirections).
-- **Critère de réussite (manuel, dans Anki Desktop 26.09) :**
-  1. on installe le `.ankiaddon` ;
-  2. on colle `https://github.com/NayanChauveau/deckdock-template` et on choisit `fr` : les 3 cartes apparaissent ;
-  3. on révise une carte, on modifie une autre carte dans Anki, puis on pousse une modification des deux dans le template ;
-  4. on clique **Vérifier** puis **Appliquer** : la carte révisée est mise à jour et garde son historique, la carte modifiée localement est signalée et n'est pas touchée.
+- **Engine:** pure unit tests for every row of the tables in §5.4, plus tags and the "no received version" case.
+- **Adapter:** integration tests with the PyPI `anki` package (26.9.x) on a temporary collection. Install the Hello World, apply an update that changes, adds and retires notes, and check that a card's reviews are intact, that a locally changed note is not touched and that the operation is undoable.
+- **Sources:** simulated HTTP (ETag, 304, errors, sizes, redirects).
+- **Success criterion (manual, in Anki Desktop 26.09):**
+  1. install the `.ankiaddon`;
+  2. paste `https://github.com/NayanChauveau/deckdock-template` and choose `fr`: the 3 cards appear;
+  3. review one card, change another card in Anki, then push a change to both in the template;
+  4. click **Check** then **Apply**: the reviewed card is updated and keeps its history, the locally changed card is flagged and not touched.
 
-## 7. Laissé au builder
+## 7. Left to the builder
 
-- Structure exacte des classes et fonctions, dans le respect du découpage moteur pur / adaptateur.
-- Copie de la bibliothèque embarquée : commitée avec un test d'égalité, ou générée au build.
-- Détails visuels des dialogues.
-- Méthode exacte pour créer un notetype avec un id imposé (API backend d'Anki).
+- Exact structure of classes and functions, respecting the pure engine / adapter split.
+- Copy of the bundled library: committed with an equality test, or generated at build.
+- Visual details of the dialogs.
+- Exact method for creating a notetype with an imposed id (Anki backend API).
 
-## 8. Décisions prises par l'auteur du design, à vérifier
+## 8. Decisions made by the design's author, to be checked
 
-1. Une extension **séparée** du Deck Manager, dans `deckdock/addon/`, installée par fichier (pas encore sur AnkiWeb).
-2. La branche `dist` est un **commit orphelin écrasé** à chaque push sur `main`, avec un `index.json` des éditions.
-3. Les **tags ne comptent pas** comme modif locale, et les tags de l'utilisateur sont conservés.
-4. Les **notes existantes ne sont pas déplacées** de sous-deck.
-5. Les **templates et le CSS sont écrasés** à la mise à jour, même s'ils ont été modifiés localement (et c'est signalé). Les templates sont associés par position.
-6. *(décidé avec Nayan)* **L'ajout de champs à la fin est accepté après confirmation explicite** de la synchronisation complète, comme chez AnkiHub. **Tout autre changement de structure est refusé** (champ supprimé, renommé ou réordonné, template ajouté ou supprimé, `kind` changé), pour ne jamais supprimer de cartes ni perdre de contenu. Les règles sont documentées pour les auteurs et leurs agents dans `spec/deckdock-1.md` (« Changing a published notetype ») et dans l'AGENTS.md du template.
-7. **Une empreinte synchronisée** de chaque note reçue (dans un fichier du dossier des médias) permet de fonctionner proprement sur plusieurs ordinateurs. Les versions complètes, réservées à la future comparaison en trois versions, restent locales.
-8. Une **note supprimée par l'utilisateur n'est jamais recréée**.
-9. Une **note déjà présente avec le même GUID** mais hors de l'abonnement est mise en conflit, jamais adoptée de force.
-10. **Les médias ne sont jamais écrasés.** Une image qui change reçoit un nouveau nom local, et les références sont réécrites dans les champs, les templates et le CSS.
-11. Les **notetypes portent le nom du deck et de l'édition**, et sont toujours retrouvés par leur id.
+1. An add-on **separate** from the Deck Manager, in `deckdock/addon/`, installed from a file (not on AnkiWeb yet).
+2. The `dist` branch is an **overwritten orphan commit** at each push to `main`, with an `index.json` of the editions.
+3. **Tags do not count** as a local change, and the user's tags are kept.
+4. **Existing notes are not moved** between subdecks.
+5. **Templates and CSS are overwritten** on update, even if they were changed locally (and this is flagged). Templates are matched by position.
+6. *(decided with Nayan)* **Adding fields at the end is accepted after explicit confirmation** of the full sync, a common practice for shared decks. **Any other structure change is refused** (field deleted, renamed or reordered, template added or deleted, `kind` changed), so as never to delete cards or lose content. The rules are documented for authors and their agents in `spec/deckdock-1.md` ("Changing a published notetype") and in the template's AGENTS.md.
+7. **A synced fingerprint** of each received note (in a file in the media folder) makes it possible to work cleanly across several computers. The full versions, reserved for the future three-version comparison, stay local.
+8. A **note deleted by the user is never recreated**.
+9. A **note already present with the same GUID** but outside the subscription is put in conflict, never forcibly adopted.
+10. **Media are never overwritten.** An image that changes gets a new local name, and references are rewritten in the fields, the templates and the CSS.
+11. **Notetypes carry the name of the deck and the edition**, and are always found by their id.
