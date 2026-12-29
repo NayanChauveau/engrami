@@ -24,6 +24,8 @@ Add-on 1.3.2, not yet on AnkiWeb; the library stays at 0.6.0.
   two (a second "<name>_2" deck holding the imported cards). The deck Engrami installs now carries
   the deck's CrowdAnki identifier, so CrowdAnki imports into it; a deck installed before gets it at
   its next update. Sub-decks keep splitting: the format carries no identifier for them.
+- **Add-on:** On macOS, the window that sums up an update no longer hangs below the Engrami window
+  with its buttons outside it: it now fits inside the Engrami window.
 
 ## Add-on 1.3.1 - 2026-12-28
 

@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from typing import cast
 
 import pytest
-from aqt.qt import QApplication, QComboBox, QTableWidget, QToolButton, QWidget
+from aqt.qt import (
+    QApplication,
+    QComboBox,
+    QPushButton,
+    QTableWidget,
+    QToolButton,
+    QWidget,
+)
 
 from engrami_addon import engine, strings, ui
 from tests.test_engine import local_note, local_state, make_deck, make_sub, note, rec
@@ -63,3 +71,35 @@ def test_a_conflict_shows_both_versions_and_records_the_choice(
     assert review.choices == {"g1": "new"}
     (conflict,) = plan.conflicts
     assert ui.decisions(review) == {"g1": engine.decide(conflict, "new")}
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_the_buttons_stay_inside_a_window_smaller_than_the_dialog(
+    qt_app: QApplication, monkeypatch: pytest.MonkeyPatch, lang: str
+) -> None:
+    """On macOS the dialog is a sheet on the Manager (820 x 420): it must fit it."""
+    del qt_app
+    monkeypatch.setattr(strings, "language", lambda: lang)
+    plan = engine.make_plan(
+        make_deck([note("g1", back="new")]),
+        make_sub({"g1": rec()}),
+        local_state([local_note("g1", front="mine")]),
+    )
+    plan = dataclasses.replace(plan, needs_full_sync_confirmation=True)
+    parent = QWidget()
+    parent.resize(820, 420)
+    dialog = ui.SummaryDialog(parent, [ui.Review(make_sub(), plan, None)])
+    dialog.show()
+    try:
+        assert dialog.width() <= 820
+        assert dialog.height() <= 420
+        frame = dialog.rect()
+        buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+        for label in (strings.text("LATER", lang), strings.text("CONFIRM_APPLY", lang)):
+            button = buttons[label]
+            assert button.isVisible()
+            assert button.parentWidget() is dialog
+            assert frame.contains(button.geometry())
+            assert button.width() >= button.sizeHint().width()
+    finally:
+        _ = dialog.close()
