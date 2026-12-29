@@ -83,7 +83,7 @@ def test_package_points_to_engrami_app(tmp_path: Path) -> None:
     project = cast(
         dict[str, str], tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     )
-    assert project["version"] == "1.3.1"
+    assert project["version"] == "1.3.2"
 
 
 def test_package_loads_under_its_ankiweb_folder_name(tmp_path: Path) -> None:

@@ -39,6 +39,7 @@ from aqt.qt import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSize,
     Qt,
     QTableWidget,
     QTableWidgetItem,
@@ -1154,7 +1155,6 @@ class SummaryDialog(QDialog):
         self.setWindowTitle(
             strings.text("SUMMARY_TITLE_INSTALL" if install else "SUMMARY_TITLE")
         )
-        self.resize(640, 480)
         body = QWidget()
         sections = QVBoxLayout(body)
         for review in reviews:
@@ -1183,6 +1183,13 @@ class SummaryDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(scroll)
         layout.addLayout(buttons)
+        # On macOS open() shows this as a sheet on the Manager window: taller than
+        # that window, it hangs below it with its buttons outside. Never larger
+        # than the parent (the scroll area takes the rest), never too small for
+        # the buttons.
+        self.resize(
+            QSize(640, 480).boundedTo(parent.size()).expandedTo(self.minimumSizeHint())
+        )
 
     def _section(self, review: Review, lang: str) -> QWidget:
         box = QWidget()

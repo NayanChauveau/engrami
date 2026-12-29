@@ -17,7 +17,7 @@ from anki.notes import Note as AnkiNote
 from engrami.format import CompiledDeck
 
 from engrami_addon.store import Subscription
-from tests.conftest import FakeServer, basic_note, build_deck, png_bytes
+from tests.conftest import BASE_URL, FakeServer, basic_note, build_deck, png_bytes
 from tests.test_adapter import must_note, other_deck, other_sub, run, scalar
 
 NT_UUID = "43e2586a-9a65-11e8-a777-a0481cc15658"
@@ -471,3 +471,153 @@ def test_crowdanki_notetype_of_other_subscription_is_not_taken(
     assert [(s.guid, s.reason) for s in plan.skipped] == [
         ("hw-basic-1", "modified_locally")
     ]
+
+
+# --- the root deck carries the deck UUID ----------------------------------------
+
+
+def decks_with_uuid(col: Collection, uuid: str = DECK_UUID) -> list[int]:
+    """The decks CrowdAnki's lookup would see, in its order (`UuidFetcher.get_deck`).
+
+    CrowdAnki imports a release into the first deck carrying the release's
+    `crowdanki_uuid`, and creates "<name>_2" when another deck has the name.
+    """
+    return [
+        cast(int, d["id"]) for d in col.decks.all() if d.get("crowdanki_uuid") == uuid
+    ]
+
+
+def test_root_deck_created_by_engrami_carries_the_deck_uuid(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(crowdanki_deck(), png_bytes())
+
+    new_sub, _ = run(col, server, sub, profile_dir)
+
+    assert new_sub.root_deck_anki_id is not None
+    assert decks_with_uuid(col) == [new_sub.root_deck_anki_id]
+    # The format carries no sub-deck UUID: the sub-deck is left as it is.
+    sub_deck = col.decks.by_name("Hello World::Vocabulary")
+    assert sub_deck is not None
+    assert "crowdanki_uuid" not in sub_deck
+
+
+def test_without_deck_uuid_the_root_deck_is_left_alone(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    new_sub, _ = run(col, server, sub, profile_dir)  # build_deck: no UUID
+
+    assert new_sub.root_deck_anki_id is not None
+    root = col.decks.get(DeckId(new_sub.root_deck_anki_id))
+    assert root is not None
+    assert "crowdanki_uuid" not in root
+
+
+def test_existing_root_deck_gets_the_uuid_at_the_next_update(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    v1 = crowdanki_deck()
+    del v1["deck"]["crowdanki_uuid"]
+    server.publish(v1, png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    assert decks_with_uuid(col) == []
+
+    server.publish(crowdanki_deck("2"))  # same notes: only the version changes
+    sub2, plan = run(col, server, sub1, profile_dir)
+
+    assert (plan.counts.created, plan.counts.updated) == (0, 0)
+    assert decks_with_uuid(col) == [sub1.root_deck_anki_id]
+    assert sub2.root_deck_anki_id == sub1.root_deck_anki_id
+    assert sub2.installed_version == "2"
+    # One undo entry for the update, which removes the UUID again.
+    _ = col.undo()
+    assert decks_with_uuid(col) == []
+
+
+def test_root_deck_renamed_by_the_user_gets_the_uuid(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    v1 = crowdanki_deck()
+    del v1["deck"]["crowdanki_uuid"]
+    server.publish(v1, png_bytes())
+    sub1, _ = run(col, server, sub, profile_dir)
+    assert sub1.root_deck_anki_id is not None
+    root = col.decks.get(DeckId(sub1.root_deck_anki_id))
+    assert root is not None
+    _ = col.decks.rename(root, "My Words")
+
+    server.publish(crowdanki_deck("2"))
+    _ = run(col, server, sub1, profile_dir)
+
+    assert decks_with_uuid(col) == [sub1.root_deck_anki_id]
+    assert col.decks.name(DeckId(sub1.root_deck_anki_id)) == "My Words"
+
+
+def test_other_uuid_on_the_root_deck_is_kept(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    did = col.decks.id("Hello World")
+    assert did is not None
+    mine = col.decks.get(did)
+    assert mine is not None
+    mine["crowdanki_uuid"] = "users-own-uuid"
+    col.decks.save(mine)
+    server.publish(crowdanki_deck(), png_bytes())
+
+    new_sub, _ = run(col, server, sub, profile_dir)
+
+    assert new_sub.root_deck_anki_id == did
+    assert decks_with_uuid(col) == []
+    assert decks_with_uuid(col, "users-own-uuid") == [did]
+
+
+def french_edition_named(name: str) -> CompiledDeck:
+    deck = french_crowdanki_deck()
+    deck["deck"]["name"] = name
+    return deck
+
+
+def french_sub() -> Subscription:
+    return Subscription(
+        id="sub-fr",
+        source_url=BASE_URL,
+        base_url=BASE_URL,
+        deck_id="hello-world",
+        edition="fr",
+        name="Bonjour Monde",
+    )
+
+
+def test_editions_sharing_the_deck_uuid_keep_their_own_root_deck(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    server.publish(crowdanki_deck(), png_bytes())
+    sub_en, _ = run(col, server, sub, profile_dir)
+    server_fr = FakeServer()
+    server_fr.publish(french_edition_named("Bonjour Monde"), png_bytes())
+
+    sub_fr, plan = run(col, server_fr, french_sub(), profile_dir)
+
+    assert plan.counts.created == 3
+    assert sub_fr.root_deck_anki_id is not None
+    assert sub_fr.root_deck_anki_id != sub_en.root_deck_anki_id
+    added = must_note(col, "hw-basic-1-fr")
+    assert {col.decks.name(c.did) for c in added.cards()} == {"Bonjour Monde"}
+    # One deck per UUID, as CrowdAnki expects: the first edition's root keeps it.
+    assert decks_with_uuid(col) == [sub_en.root_deck_anki_id]
+
+
+def test_uuid_already_on_another_deck_is_not_written_twice(
+    col: Collection, server: FakeServer, sub: Subscription, profile_dir: Path
+) -> None:
+    _ = crowdanki_root(col, "Copy A")
+    copy_b = crowdanki_root(col, "Copy B")
+    server.publish(crowdanki_deck(), png_bytes())
+
+    new_sub, _ = run(col, server, sub, profile_dir)
+
+    root = new_sub.root_deck_anki_id
+    assert root is not None
+    assert col.decks.name(DeckId(root)) == "Hello World"
+    assert root not in decks_with_uuid(col)
+    assert copy_b in decks_with_uuid(col)

@@ -284,7 +284,7 @@ dev = [
 
 [[package]]
 name = "engrami-addon"
-version = "1.3.1"
+version = "1.3.2"
 source = { editable = "." }
 
 [package.dev-dependencies]
