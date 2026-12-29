@@ -1,121 +1,121 @@
-# DeckDock : design du MVP
+# DeckDock: MVP design
 
-*24 novembre 2026. Contexte et études concurrentielles (AnkiHub, AnkiCollab) : [docs/research/2026-11-24-analyse-ankihub-ankicollab.md](../../research/2026-11-24-analyse-ankihub-ankicollab.md).*
+*November 24, 2026.*
 
-## 1. Intention
+## 1. Intent
 
-Amener à Anki l'efficacité du développement logiciel, et en particulier du développement agentique : les cartes sont du code (YAML, générateurs, données), relues et produites avec des agents, buildées et publiées par la CI GitHub. Un **hub central gratuit et ouvert** recense les decks et les distribue. Une **extension Anki** applique les mises à jour automatiquement, sans apkg ni boîte d'import.
+Bring the efficiency of software development to Anki, and agentic development in particular: cards are code (YAML, generators, data), reviewed and produced with agents, built and published by GitHub CI. A **free and open central hub** lists the decks and distributes them. An **Anki add-on** applies updates automatically, with no apkg and no import dialog.
 
-C'est plus simple qu'AnkiHub (gratuit, pas d'abonnement pour partager, publication depuis la CI) et plus efficace qu'AnkiCollab, où relecture, rôles et historique sont faits maison au lieu de s'appuyer sur Git et GitHub.
+It is free, needs no subscription to share a deck, and publishes from CI. Review, roles and history come from Git and GitHub instead of being rebuilt.
 
-**Premier utilisateur : le porteur du projet lui-même**, avec ses decks existants. Le MVP doit d'abord résoudre son flux réel :
+**First user: the project owner himself**, with his existing decks. The MVP must first solve his real workflow:
 
-| Deck | Dépôt | Construction actuelle |
+| Deck | Repository | Current build |
 |---|---|---|
-| Vin, WSET 3 | `wine-theory-anki` | QCM, basic et cloze bilingues en YAML |
-| Géographie française | `anki-deck-french-geography` | règles de génération appliquées à du GeoJSON |
-| Plongée | `diving-anki` | YAML à schéma propre |
+| Wine, WSET 3 | `wine-theory-anki` | bilingual MCQ, basic and cloze in YAML |
+| French geography | `anki-deck-french-geography` | generation rules applied to GeoJSON |
+| Diving | `diving-anki` | YAML with its own schema |
 
-Les trois produisent aujourd'hui des apkg avec genanki, et leurs GUID sont stables (`genanki.guid_for(namespace, card_id, lang)`).
+All three produce apkg files today with genanki, and their GUIDs are stable (`genanki.guid_for(namespace, card_id, lang)`).
 
-## 2. Objectifs, non-objectifs, anti-objectifs
+## 2. Goals, non-goals, anti-goals
 
-**Objectifs du MVP (projets 1 à 3)**
-- Un **format JSON de deck compilé**, versionné et spécifié par un JSON Schema : le contrat entre toutes les pièces.
-- Un **dépôt modèle** qu'on clone avec « Use this template » : on écrit des cartes en YAML simple, et la validation, le build et la publication sont automatiques.
-- Un **hub** qui reçoit les decks compilés poussés par la CI (token dans les secrets GitHub), tient l'annuaire public et sert les mises à jour.
-- Une **extension Anki** connectée au hub, qui crée et met à jour les notes directement depuis le JSON, préserve la planification et ne détruit jamais une modification locale sans prévenir.
+**MVP goals (projects 1 to 3)**
+- A **compiled deck JSON format**, versioned and specified by a JSON Schema: the contract between all the pieces.
+- A **template repository** you clone with "Use this template": you write cards in simple YAML, and validation, build and publishing are automatic.
+- A **hub** that receives the compiled decks pushed by CI (token in GitHub secrets), keeps the public directory and serves updates.
+- An **Anki add-on** connected to the hub, which creates and updates notes directly from the JSON, preserves scheduling and never destroys a local change without warning.
 
-**Non-objectifs (après le MVP, de façon itérative)**
-- Propositions de modifications depuis Anki transformées en PR, signalements transformés en issues.
-- Champs protégés gérés par le mainteneur, groupes de tags optionnels, overlays, forks avec suivi de l'amont.
-- Publication sans GitHub (upload web, publication depuis Anki), decks privés, organisations.
-- IA (recherche, bot de relecture), statistiques.
-- Mobile natif : comme AnkiHub et AnkiCollab, on passe par la synchro AnkiWeb.
+**Non-goals (after the MVP, iteratively)**
+- Change suggestions from Anki turned into PRs, reports turned into issues.
+- Protected fields managed by the maintainer, optional tag groups, overlays, forks that track upstream.
+- Publishing without GitHub (web upload, publishing from Anki), private decks, organizations.
+- AI (search, review bot), statistics.
+- Native mobile: updates reach phones through AnkiWeb sync, as is usual for Anki add-ons.
 
-**Anti-objectifs (le projet est raté s'il en arrive là, même s'il « marche »)**
-- Imposer un format source unique, ce qui casserait les générateurs comme celui de la géographie.
-- Écraser une modification locale de l'utilisateur sans prévenir (l'erreur d'AnkiCollab).
-- Réinventer ce que GitHub donne gratuitement : relecture, discussion, rôles, historique.
-- Exiger un compte pour simplement s'abonner à un deck public.
-- Retomber dans « télécharger un apkg et passer par la boîte d'import ».
+**Anti-goals (the project has failed if it comes to this, even if it "works")**
+- Imposing a single source format, which would break generators like the geography one.
+- Overwriting a user's local change without warning.
+- Reinventing what GitHub gives for free: review, discussion, roles, history.
+- Requiring an account just to subscribe to a public deck.
+- Falling back into "download an apkg and go through the import dialog".
 
-## 3. Architecture d'ensemble
+## 3. Overall architecture
 
 ```
- Dépôt d'un deck (GitHub)                    Hub DeckDock                     Anki (extension)
+ Deck repository (GitHub)                    DeckDock hub                     Anki (add-on)
  ───────────────────────                     ────────────                     ────────────────
- sources libres (YAML, règles, données)
-   └─ générateur (le builder DeckDock
-      ou un générateur maison)
-        └─ dist/<édition>/deck.json + media/
-             └─ CI : deckdock push ──token──▶ API de publication
-                                              stockage des versions          ◀── synchro
-                                              annuaire public ────────────────▶ application
-                                                                                note par note
+ free-form sources (YAML, rules, data)
+   └─ generator (the DeckDock builder
+      or a homemade generator)
+        └─ dist/<edition>/deck.json + media/
+             └─ CI: deckdock push ──token──▶ publishing API
+                                              version storage                ◀── sync
+                                              public directory ───────────────▶ applied
+                                                                                note by note
 ```
 
-**Quatre pièces :**
-0. **Spec** du format compilé (`deckdock/1`) et son JSON Schema.
-1. **Outil `deckdock`** (CLI Python) : `init`, `validate`, `build`, `check`, puis `push` au projet 2. La **GitHub Action** est une fine enveloppe autour de cet outil.
-2. **Hub** : API de publication, annuaire, synchro, site.
-3. **Extension Anki** v2, qui remplace le Deck Manager actuel (code dans `anki-deckdock`, publié sur AnkiWeb sous l'id 932198090).
+**Four pieces:**
+0. **Spec** of the compiled format (`deckdock/1`) and its JSON Schema.
+1. **`deckdock` tool** (Python CLI): `init`, `validate`, `build`, `check`, then `push` in project 2. The **GitHub Action** is a thin wrapper around this tool.
+2. **Hub**: publishing API, directory, sync, site.
+3. **Anki add-on** v2, which replaces the current Deck Manager (code in `anki-deckdock`, published on AnkiWeb under id 932198090).
 
-**Ordre de livraison :**
-- **Projet 1** : spec + outil + dépôt modèle. C'est le sujet de ce document, détaillé en section 5.
-- **Projet 2** : le hub v1.
-- **Projet 3** : l'extension v2.
+**Delivery order:**
+- **Project 1**: spec + tool + template repository. This is the subject of this document, detailed in section 5.
+- **Project 2**: the hub v1.
+- **Project 3**: the add-on v2.
 
-Les projets 2 et 3 auront chacun leur propre design, construit sur ce contrat.
+Projects 2 and 3 will each have their own design, built on this contract.
 
-## 4. Approches retenues
+## 4. Chosen approaches
 
-### 4.1 Ce que reçoit le hub
+### 4.1 What the hub receives
 
-| Option | Résumé | Verdict |
+| Option | Summary | Verdict |
 |---|---|---|
-| **A. Deck compilé en JSON** | Chaque dépôt garde son générateur et produit un JSON standard. Un format YAML simple de référence est fourni dans le dépôt modèle | **Retenue.** C'est la seule option qui garde intacts les générateurs comme celui de la géographie tout en supprimant l'apkg |
-| B. YAML universel lu par le hub | Le plus simple pour un débutant | Écartée : tue les générateurs et devient une usine à gaz |
-| C. apkg comme format d'échange | Compatible avec l'existant | Écartée : binaire, garde la boîte d'import |
+| **A. Deck compiled to JSON** | Each repository keeps its generator and produces a standard JSON. A simple reference YAML format is provided in the template repository | **Chosen.** It is the only option that keeps generators like the geography one intact while getting rid of the apkg |
+| B. Universal YAML read by the hub | The simplest for a beginner | Rejected: kills the generators and becomes a bloated contraption |
+| C. apkg as the exchange format | Compatible with what exists | Rejected: binary, keeps the import dialog |
 
-L'apkg n'est **pas** produit, même pendant la transition.
+The apkg is **not** produced, even during the transition.
 
-### 4.2 Organisation des dépôts
+### 4.2 Repository organization
 
 | Option | Verdict |
 |---|---|
-| **A. Monorepo `deckdock` + dépôt `deckdock-template` à part** | **Retenue.** Un changement de format touche la spec, le builder, le hub et l'extension en un seul commit. Le code partagé s'embarque facilement dans l'extension, qui ne peut pas installer de dépendances pip. Le dépôt modèle doit être un dépôt entier pour le bouton « Use this template », et il sert de test de bout en bout de ce qui est publié |
-| B. Un dépôt par pièce | Écartée : versions croisées ingérables en solo |
-| C. Un seul dépôt avec `deckdock init` à la place du modèle | Écartée comme seule voie, mais `deckdock init` existe *en plus* |
+| **A. `deckdock` monorepo + separate `deckdock-template` repository** | **Chosen.** A format change touches the spec, the builder, the hub and the add-on in a single commit. Shared code is easily bundled into the add-on, which cannot install pip dependencies. The template repository must be a full repository for the "Use this template" button, and it serves as an end-to-end test of what is published |
+| B. One repository per piece | Rejected: cross-versioning unmanageable solo |
+| C. A single repository with `deckdock init` instead of the template | Rejected as the only path, but `deckdock init` exists *in addition* |
 
-Les deux dépôts sont créés en local à côté de `anki-deckdock` :
+Both repositories are created locally next to `anki-deckdock`:
 - `~/Documents/projets-perso/deckdock`
 - `~/Documents/projets-perso/deckdock-template`
 
-L'ancien dépôt `anki-deck-manager` sera archivé avec un lien vers le nouveau quand l'extension v2 sera publiée.
+The old `anki-deck-manager` repository will be archived with a link to the new one when the v2 add-on is published.
 
-**Disposition du monorepo :**
+**Monorepo layout:**
 
 ```
 deckdock/
-  spec/          # format deckdock/1 : doc + JSON Schema + exemples valides et invalides
-  cli/           # package Python « deckdock » (modèles, validation, builder YAML, CLI)
-  action/        # GitHub Action composite (action.yml) qui appelle la CLI
-  hub/           # projet 2
-  addon/         # projet 3 (migration du code d'anki-deckdock)
-  docs/          # specs, recherches, doc utilisateur
+  spec/          # deckdock/1 format: doc + JSON Schema + valid and invalid examples
+  cli/           # "deckdock" Python package (models, validation, YAML builder, CLI)
+  action/        # composite GitHub Action (action.yml) that calls the CLI
+  hub/           # project 2
+  addon/         # project 3 (migration of the anki-deckdock code)
+  docs/          # specs, research, user docs
 ```
 
-**Licences par dossier :**
-- `spec/`, `cli/` et `action/` : MIT ;
-- `hub/` et `addon/` : AGPL-3.0-or-later ;
-- `deckdock-template` : MIT pour l'outillage, et un contenu d'exemple en CC0.
+**Licenses per folder:**
+- `spec/`, `cli/` and `action/`: MIT;
+- `hub/` and `addon/`: AGPL-3.0-or-later;
+- `deckdock-template`: MIT for the tooling, and example content under CC0.
 
-## 5. Projet 1 en détail : spec, outil et dépôt modèle
+## 5. Project 1 in detail: spec, tool and template repository
 
-### 5.1 Format compilé `deckdock/1`
+### 5.1 Compiled format `deckdock/1`
 
-**Un fichier par édition** (une édition = une langue ou une variante d'un même deck), avec ses médias à côté :
+**One file per edition** (an edition = a language or a variant of the same deck), with its media next to it:
 
 ```
 dist/
@@ -128,7 +128,7 @@ dist/
     media/…
 ```
 
-**Exemple de `deck.json` :**
+**Example `deck.json`:**
 
 ```json
 {
@@ -137,7 +137,7 @@ dist/
     "id": "wine-theory",
     "edition": "fr",
     "name": "Théorie du vin (WSET 3)",
-    "description": "Markdown court",
+    "description": "Short Markdown",
     "language": "fr",
     "homepage": "https://github.com/…",
     "license": "CC-BY-SA-4.0",
@@ -171,38 +171,38 @@ dist/
 }
 ```
 
-**Règles du format :**
+**Format rules:**
 
-- **Identité.**
-  - `deck.id` est un slug choisi par l'auteur, stable pour toujours. Le couple (`deck.id`, `deck.edition`) identifie un flux de mises à jour. L'unicité globale (préfixe propriétaire, etc.) sera attribuée par le hub au projet 2.
-  - `notes[].guid` est le GUID Anki : chaîne non vide, unique dans le fichier, **stable entre versions**. C'est la clé de mise à jour, et la conserver préserve la planification.
-  - `notetypes[].id` est un slug stable propre au deck. Les ids numériques Anki seront dérivés côté extension (projet 3).
-- **Champs.**
-  - `fields` est un objet dont les clés sont exactement les champs du notetype.
-  - Les valeurs sont du **HTML** : Markdown et autres sources sont déjà rendus au build.
-  - L'ordre des champs est celui de `notetypes[].fields`.
+- **Identity.**
+  - `deck.id` is a slug chosen by the author, stable forever. The pair (`deck.id`, `deck.edition`) identifies an update stream. Global uniqueness (owner prefix, etc.) will be assigned by the hub in project 2.
+  - `notes[].guid` is the Anki GUID: a non-empty string, unique in the file, **stable across versions**. It is the update key, and keeping it preserves scheduling.
+  - `notetypes[].id` is a stable slug specific to the deck. The numeric Anki ids will be derived on the add-on side (project 3).
+- **Fields.**
+  - `fields` is an object whose keys are exactly the notetype's fields.
+  - Values are **HTML**: Markdown and other sources are already rendered at build.
+  - The order of the fields is that of `notetypes[].fields`.
 - **Notetypes.**
-  - `kind` vaut `standard` ou `cloze`.
-  - Les templates utilisent la syntaxe Anki (`{{Champ}}`, `{{cloze:Texte}}`, `{{FrontSide}}`).
-  - Le JS est autorisé dans les templates, ce que le QCM mélangé exige.
-- **Sous-decks.** `deck` est le chemin relatif au deck racine, avec `::` comme séparateur. Il peut être vide (`""`), ce qui désigne la racine. Le nom affiché de la racine est `deck.name`.
-- **Médias.**
-  - Chaque fichier référencé dans un champ, un template ou le CSS doit être listé dans `media`, et chaque fichier listé doit exister dans `media/`.
-  - Les noms sont uniques dans l'édition et sans chemin.
-  - `sha256` sert à la déduplication et à la vérification.
-- **Version.** `deck.version` est une chaîne opaque générée par la CI (date ISO + sha court du commit). Aucun tag manuel. Le tri des versions est l'affaire du hub (ordre de réception).
-- **Compatibilité.** `format` porte la version majeure. Un ajout de champ facultatif reste en `deckdock/1`, un changement cassant passe en `deckdock/2`. `deckdock check` refuse les clés inconnues au premier niveau de chaque objet, pour attraper les fautes de frappe.
-- **Unicité des GUID.** Un GUID est unique **dans un fichier**. Le même GUID peut apparaître dans plusieurs éditions du même deck, comme le deck plongée, où un niveau combiné reprend les notes des niveaux N2 et N3. Dans une collection Anki, un GUID est unique globalement, donc l'extension (projet 3) empêchera de s'abonner à deux éditions qui partagent des GUID, ou proposera de basculer de l'une à l'autre.
-- **Langues.** `deck.language` est une **liste** de codes BCP-47 : `["fr"]`, ou `["fr", "en"]` pour une édition bilingue. `deck.edition` est un slug libre (`fr`, `en`, `bilingual`, `n2`…).
-- **Rattachement à l'existant (`anki_id`).** `notetypes[].anki_id` et `deck.anki_id` sont des entiers **facultatifs**. Quand ils sont fournis, l'extension réutilise exactement ce notetype et ce deck racine Anki. Ça permet aux decks déjà installés par apkg (ids genanki fixes) d'être repris sans changer de notetype. Sans eux, l'extension dérive les ids de façon déterministe. `notetypes[].name` et les noms de champs doivent alors rester identiques à l'existant.
-- **Options de deck.** `deck.options` est **facultatif** et contient un preset d'étude (`new_per_day`, `reviews_per_day` ; d'autres clés pourront s'ajouter). L'extension l'applique seulement à la première installation et ne l'écrase jamais ensuite. C'est nécessaire pour le deck plongée, qui embarque aujourd'hui un preset.
-- **Limites v1.** 50 000 notes par édition, 10 Mo par média, 500 Mo de médias par édition. Ces chiffres sont des garde-fous initiaux, ajustables.
+  - `kind` is `standard` or `cloze`.
+  - Templates use Anki syntax (`{{Champ}}`, `{{cloze:Texte}}`, `{{FrontSide}}`).
+  - JS is allowed in templates, which the shuffled MCQ requires.
+- **Subdecks.** `deck` is the path relative to the root deck, with `::` as the separator. It can be empty (`""`), which designates the root. The root's display name is `deck.name`.
+- **Media.**
+  - Every file referenced in a field, a template or the CSS must be listed in `media`, and every listed file must exist in `media/`.
+  - Names are unique within the edition and have no path.
+  - `sha256` is used for deduplication and verification.
+- **Version.** `deck.version` is an opaque string generated by CI (ISO date + short commit sha). No manual tag. Sorting versions is the hub's business (order of receipt).
+- **Compatibility.** `format` carries the major version. Adding an optional field stays in `deckdock/1`, a breaking change moves to `deckdock/2`. `deckdock check` rejects unknown keys at the first level of each object, to catch typos.
+- **GUID uniqueness.** A GUID is unique **within a file**. The same GUID may appear in several editions of the same deck, like the diving deck, where a combined level reuses the notes of levels N2 and N3. In an Anki collection, a GUID is globally unique, so the add-on (project 3) will prevent subscribing to two editions that share GUIDs, or will offer to switch from one to the other.
+- **Languages.** `deck.language` is a **list** of BCP-47 codes: `["fr"]`, or `["fr", "en"]` for a bilingual edition. `deck.edition` is a free slug (`fr`, `en`, `bilingual`, `n2`…).
+- **Linking to what exists (`anki_id`).** `notetypes[].anki_id` and `deck.anki_id` are **optional** integers. When they are provided, the add-on reuses exactly that Anki notetype and root deck. This lets decks already installed by apkg (fixed genanki ids) be taken over without changing notetype. Without them, the add-on derives the ids deterministically. `notetypes[].name` and the field names must then stay identical to what exists.
+- **Deck options.** `deck.options` is **optional** and contains a study preset (`new_per_day`, `reviews_per_day`; other keys may be added). The add-on applies it only on first installation and never overwrites it afterwards. This is needed for the diving deck, which currently ships a preset.
+- **v1 limits.** 50,000 notes per edition, 10 MB per media file, 500 MB of media per edition. These numbers are initial safeguards, adjustable.
 
-La spec vit dans `spec/deckdock-1.md`, avec `spec/deckdock-1.schema.json` (généré depuis les modèles pydantic de `cli/` et commité) et `spec/examples/`.
+The spec lives in `spec/deckdock-1.md`, with `spec/deckdock-1.schema.json` (generated from the pydantic models in `cli/` and committed) and `spec/examples/`.
 
-### 5.2 Format YAML simple (dépôt modèle)
+### 5.2 Simple YAML format (template repository)
 
-**`deckdock.yaml` à la racine :**
+**`deckdock.yaml` at the root:**
 
 ```yaml
 # yaml-language-server: $schema=https://…/deckdock-source.schema.json
@@ -213,17 +213,17 @@ name:
 description:
   fr: Un exemple.
   en: An example.
-editions: [fr, en]        # une seule langue → editions: [fr]
+editions: [fr, en]        # a single language → editions: [fr]
 license: CC0-1.0
 ```
 
-**`cards/*.yaml`, un fichier par thème :**
+**`cards/*.yaml`, one file per topic:**
 
 ```yaml
 cards:
-  - id: hello-001                 # permanent, kebab-case, jamais renommé
+  - id: hello-001                 # permanent, kebab-case, never renamed
     type: basic                   # basic | reversed | cloze | mcq
-    deck: Bases                   # sous-deck facultatif, "A::B"
+    deck: Bases                   # optional subdeck, "A::B"
     tags: [exemple]
     fr: { front: "Bonjour ?", back: "**Hello**" }
     en: { front: "Hello?", back: "**Bonjour**" }
@@ -242,105 +242,105 @@ cards:
       explanation: "Arithmétique."
 ```
 
-**Règles du format YAML :**
-- **Édition mono-langue.** Les blocs de contenu peuvent être écrits directement sans clé de langue (`front:` / `back:` au niveau de la carte).
-- **Carte absente d'une édition.** Une carte sans bloc pour une langue est omise de cette édition (comportement actuel du deck vin).
-- **Contenu.**
-  - Le contenu est en **Markdown** (CommonMark, HTML en ligne autorisé), rendu en HTML au build.
-  - Les images s'écrivent `![](media/fichier.png)` et sont réécrites vers le nom de fichier Anki.
-- **GUID.** Le GUID est dérivé de façon déterministe de (`deckdock.yaml:id`, `card.id`, édition), avec un algorithme documenté dans la spec du YAML.
-- **Brouillons.** `status: draft` exclut une carte du build.
-- **Notetypes fournis.** Ce sont les quatre notetypes DeckDock (basic, reversed, cloze, QCM avec choix mélangés), avec un style sobre, un mode sombre et des libellés traduits par édition.
-- **Schéma.** Un JSON Schema du YAML source (`deckdock-source.schema.json`) assure l'autocomplétion et la validation dans l'éditeur.
+**YAML format rules:**
+- **Single-language edition.** Content blocks can be written directly without a language key (`front:` / `back:` at the card level).
+- **Card missing from an edition.** A card with no block for a language is omitted from that edition (current behavior of the wine deck).
+- **Content.**
+  - Content is in **Markdown** (CommonMark, inline HTML allowed), rendered to HTML at build.
+  - Images are written `![](media/fichier.png)` and are rewritten to the Anki file name.
+- **GUID.** The GUID is derived deterministically from (`deckdock.yaml:id`, `card.id`, edition), with an algorithm documented in the YAML spec.
+- **Drafts.** `status: draft` excludes a card from the build.
+- **Provided notetypes.** These are the four DeckDock notetypes (basic, reversed, cloze, MCQ with shuffled choices), with a sober style, a dark mode and labels translated per edition.
+- **Schema.** A JSON Schema of the source YAML (`deckdock-source.schema.json`) provides autocompletion and validation in the editor.
 
-### 5.3 CLI `deckdock`
+### 5.3 `deckdock` CLI
 
-| Commande | Rôle |
+| Command | Role |
 |---|---|
-| `deckdock init [dossier]` | Génère un projet Hello World identique au dépôt modèle |
-| `deckdock validate` | Valide les sources YAML : schéma, ids uniques et au bon format, médias présents, cloze bien formées, QCM avec exactement une bonne réponse. Messages avec fichier:ligne |
-| `deckdock build [--out dist]` | YAML vers `dist/<édition>/deck.json` + `media/`. Build déterministe : mêmes sources, même sortie (hors `version`) |
-| `deckdock check <dist>` | Valide n'importe quel deck compilé contre la spec, **quel que soit le générateur**. C'est la commande que les générateurs maison (vin, géographie, plongée) appellent dans leur CI |
-| `deckdock push` | Projet 2 : envoie `dist/` au hub avec `DECKDOCK_TOKEN` |
+| `deckdock init [dossier]` | Generates a Hello World project identical to the template repository |
+| `deckdock validate` | Validates the YAML sources: schema, unique and well-formed ids, media present, well-formed clozes, MCQs with exactly one correct answer. Messages with file:line |
+| `deckdock build [--out dist]` | YAML to `dist/<édition>/deck.json` + `media/`. Deterministic build: same sources, same output (except `version`) |
+| `deckdock check <dist>` | Validates any compiled deck against the spec, **whatever the generator**. This is the command that homemade generators (wine, geography, diving) call in their CI |
+| `deckdock push` | Project 2: sends `dist/` to the hub with `DECKDOCK_TOKEN` |
 
-- **Technique.** Python ≥ 3.13, `uv`, pydantic v2 (modèles, d'où sortent les JSON Schemas), PyYAML, une bibliothèque Markdown (choix du builder), pytest. Distribution : PyPI sous le nom `deckdock`, utilisable via `uvx deckdock`.
-- **Bibliothèque réutilisable.** Les modèles du format compilé et `check` forment un module Python qu'on peut importer sans dépendances lourdes, pour qu'un générateur maison puisse construire le JSON avec ces modèles. L'extension (projet 3) embarquera ce même module.
+- **Tech.** Python ≥ 3.13, `uv`, pydantic v2 (models, from which the JSON Schemas come), PyYAML, a Markdown library (builder's choice), pytest. Distribution: PyPI under the name `deckdock`, usable via `uvx deckdock`.
+- **Reusable library.** The compiled-format models and `check` form a Python module that can be imported without heavy dependencies, so that a homemade generator can build the JSON with these models. The add-on (project 3) will bundle this same module.
 
-### 5.4 Dépôt `deckdock-template`
+### 5.4 `deckdock-template` repository
 
 ```
 deckdock.yaml
-cards/hello.yaml               # 3 cartes : basic, cloze, QCM, en FR et EN
+cards/hello.yaml               # 3 cards: basic, cloze, MCQ, in FR and EN
 media/hello.png
-AGENTS.md (+ CLAUDE.md → lien)  # comment ajouter et relire des cartes avec un agent
-CONTENT_GUIDELINES.md          # règles de qualité des cartes
-README.md                      # démarrage en 3 étapes, badge « Disponible sur DeckDock » (plus tard)
+AGENTS.md (+ CLAUDE.md → link)  # how to add and review cards with an agent
+CONTENT_GUIDELINES.md          # card quality rules
+README.md                      # 3-step quick start, "Available on DeckDock" badge (later)
 .github/
-  workflows/deck.yml           # PR : validate + build + check + artefact ; main : idem + push (inactif tant que le hub n'existe pas)
+  workflows/deck.yml           # PR: validate + build + check + artifact; main: same + push (inactive until the hub exists)
   ISSUE_TEMPLATE/card-problem.yml
   PULL_REQUEST_TEMPLATE.md
 .editorconfig
-.pre-commit-config.yaml        # deckdock validate en local
+.pre-commit-config.yaml        # deckdock validate locally
 ```
 
-- **Parcours cible.** « Use this template », éditer `deckdock.yaml`, ajouter des cartes, pousser. La CI est verte, et le JSON est disponible en artefact. Au projet 2, il suffit d'ajouter le secret `DECKDOCK_TOKEN` pour publier.
-- **Version de l'outil.** Le workflow utilise une version **épinglée** de l'outil, via l'Action `uses: NayanChauveau/deckdock/action@v1` qui installe `deckdock`.
+- **Target journey.** "Use this template", edit `deckdock.yaml`, add cards, push. CI is green, and the JSON is available as an artifact. In project 2, adding the `DECKDOCK_TOKEN` secret is all it takes to publish.
+- **Tool version.** The workflow uses a **pinned** version of the tool, via the Action `uses: NayanChauveau/deckdock/action@v1` which installs `deckdock`.
 
-### 5.5 Migration des decks existants (fin du projet 1)
+### 5.5 Migrating the existing decks (end of project 1)
 
-Les trois générateurs **ajoutent** une sortie `deckdock/1` (construite avec les modèles du module partagé) **à côté** de leur sortie genanki, puis lancent `deckdock check` en CI. Ils gardent :
-- leurs GUID actuels ;
-- leurs notetypes actuels, déclarés avec `anki_id` ;
-- les ids de leur deck racine ;
-- le preset d'options du deck plongée.
+The three generators **add** a `deckdock/1` output (built with the shared module's models) **next to** their genanki output, then run `deckdock check` in CI. They keep:
+- their current GUIDs;
+- their current notetypes, declared with `anki_id`;
+- their root deck ids;
+- the diving deck's options preset.
 
-Les apkg et les releases GitHub continuent d'être publiés jusqu'à la sortie de l'extension v2, pour ne pas couper les mises à jour des abonnés actuels. genanki sera retiré au projet 3. Ce choix ne contredit pas la règle « pas d'apkg » : le builder YAML et le dépôt modèle n'en produisent jamais.
+The apkg files and GitHub releases keep being published until the v2 add-on is released, so as not to cut off updates for current subscribers. genanki will be removed in project 3. This choice does not contradict the "no apkg" rule: the YAML builder and the template repository never produce one.
 
-**Critère de réussite :** pour chaque deck et chaque édition, un script compare le JSON à l'apkg actuel. Il doit retrouver les mêmes GUID, les mêmes ids et noms de notetypes, les mêmes noms et le même ordre de champs, et les mêmes ids de deck racine.
+**Success criterion:** for each deck and each edition, a script compares the JSON to the current apkg. It must find the same GUIDs, the same notetype ids and names, the same field names and order, and the same root deck ids.
 
-## 6. Ce qui est laissé au builder
+## 6. What is left to the builder
 
-- Choix de la bibliothèque Markdown, structure interne du package, outils de lint et de typage (ruff et basedpyright, comme dans les decks existants).
-- Algorithme exact de dérivation du GUID dans le builder YAML, tant qu'il est déterministe, documenté et produit des GUID compatibles Anki.
-- Design visuel des quatre notetypes.
-- Contenu exact de `AGENTS.md` et `CONTENT_GUIDELINES.md` (on peut partir de ceux des decks existants).
-- Découpage des workflows CI du monorepo (lancement par dossier modifié).
+- Choice of Markdown library, internal package structure, lint and typing tools (ruff and basedpyright, as in the existing decks).
+- Exact GUID derivation algorithm in the YAML builder, as long as it is deterministic, documented and produces Anki-compatible GUIDs.
+- Visual design of the four notetypes.
+- Exact content of `AGENTS.md` and `CONTENT_GUIDELINES.md` (one can start from those of the existing decks).
+- Split of the monorepo CI workflows (triggered per changed folder).
 
-## 7. Décisions de l'auteur du design, à vérifier en lisant
+## 7. Decisions by the design's author, to be checked while reading
 
-1. Un `deck.json` **par édition**, plutôt qu'un fichier multi-langues.
-2. Champs en **HTML déjà rendu** dans le format compilé, avec le Markdown réservé au YAML source.
-3. Sous-decks exprimés par un **chemin `::` sur chaque note**, plutôt qu'un arbre séparé.
-4. **Version générée par la CI** (date + sha), sans tag manuel.
-5. **Quatre types de cartes** dans le YAML simple : basic, reversed, cloze, QCM.
-6. Licences : MIT pour la spec, l'outil et l'Action, AGPL pour le hub et l'extension, MIT/CC0 pour le dépôt modèle.
-7. GUID unique par fichier, et pas entre éditions ; `deck.language` est une liste.
-8. `anki_id` facultatifs sur les notetypes et le deck racine, pour reprendre les decks déjà installés par apkg.
-9. `deck.options` facultatif, appliqué seulement à la première installation.
-10. Les decks existants gardent leurs apkg à côté du JSON jusqu'à l'extension v2.
-11. Hébergement : compte GitHub perso `NayanChauveau` (`NayanChauveau/deckdock`, `NayanChauveau/deckdock-template`). Le nom `deckdock` est libre sur PyPI.
+1. One `deck.json` **per edition**, rather than a multi-language file.
+2. Fields as **already rendered HTML** in the compiled format, with Markdown reserved for the source YAML.
+3. Subdecks expressed by a **`::` path on each note**, rather than a separate tree.
+4. **Version generated by CI** (date + sha), with no manual tag.
+5. **Four card types** in the simple YAML: basic, reversed, cloze, MCQ.
+6. Licenses: MIT for the spec, the tool and the Action, AGPL for the hub and the add-on, MIT/CC0 for the template repository.
+7. GUID unique per file, and not across editions; `deck.language` is a list.
+8. Optional `anki_id` on notetypes and the root deck, to take over decks already installed by apkg.
+9. Optional `deck.options`, applied only on first installation.
+10. The existing decks keep their apkg files alongside the JSON until the v2 add-on.
+11. Hosting: personal GitHub account `NayanChauveau` (`NayanChauveau/deckdock`, `NayanChauveau/deckdock-template`). The name `deckdock` is free on PyPI.
 
 ---
 
-## 8. Révision du 24/11/2026 : le compilateur appartient au dépôt du deck
+## 8. Revision of November 24, 2026: the compiler belongs to the deck repository
 
-**Décision de Nayan, après la publication de `v1`.** La seule chose centrale est le **format `deck.json`** (`deckdock/1`), versionné et évolutif. La façon de compiler appartient à chaque dépôt de deck. Le dépôt modèle fournit un **compilateur d'exemple**, que chacun modifie librement, seul ou avec des agents.
+**Nayan's decision, after the `v1` release.** The only central thing is the **`deck.json` format** (`deckdock/1`), versioned and evolvable. How to compile belongs to each deck repository. The template repository provides an **example compiler**, which everyone modifies freely, alone or with agents.
 
-**Ce que ça change :**
+**What this changes:**
 
-- **`deckdock` (monorepo)** ne contient plus que :
-  - la spec `deckdock/1`, le JSON Schema et les exemples ;
-  - la bibliothèque Python stdlib-only (`deckdock.format` avec ses vérifications et ses types, `deckdock.guid`, `deckdock.issues`) ;
-  - la CLI réduite à `deckdock check` (plus `push` au projet 2) ;
-  - l'Action réduite à `check`.
+- **`deckdock` (monorepo)** now only contains:
+  - the `deckdock/1` spec, the JSON Schema and the examples;
+  - the stdlib-only Python library (`deckdock.format` with its checks and types, `deckdock.guid`, `deckdock.issues`);
+  - the CLI reduced to `deckdock check` (plus `push` in project 2);
+  - the Action reduced to `check`.
 
-  `init`, `validate`, `build`, le rendu Markdown, les notetypes et le scaffold quittent le monorepo. La CLI n'a plus de dépendance tierce. C'est une publication **`v2`** de `deckdock`, et `v1` reste en place.
-- **`deckdock-template`** devient un projet Python complet :
-  - le compilateur d'exemple dans `compiler/` : lecture et validation du YAML avec `fichier:ligne`, rendu Markdown, quatre notetypes, écriture de `dist/` ;
-  - ses tests ;
-  - la doc du format YAML d'exemple ;
-  - une CI qui teste le compilateur, compile, lance `deckdock check` via l'Action `@v2`, puis publie l'artefact.
+  `init`, `validate`, `build`, Markdown rendering, the notetypes and the scaffold leave the monorepo. The CLI no longer has any third-party dependency. This is a **`v2`** release of `deckdock`, and `v1` stays in place.
+- **`deckdock-template`** becomes a full Python project:
+  - the example compiler in `compiler/`: reading and validating the YAML with `fichier:ligne`, Markdown rendering, four notetypes, writing `dist/`;
+  - its tests;
+  - the docs for the example YAML format;
+  - a CI that tests the compiler, compiles, runs `deckdock check` via the `@v2` Action, then publishes the artifact.
 
-  Le compilateur dépend de la bibliothèque `deckdock` (installée depuis Git au tag `v2`) pour les types, les GUID et la vérification.
-- **La spec `deckdock-1.md`** gagne une section « Écrire son propre compilateur ». Elle y fixe les obligations : GUID stables, `deck.id`, éditions et ids de cartes permanents, et `deckdock check` doit passer.
-- **Inchangés :** le format, le futur hub et le futur plugin.
+  The compiler depends on the `deckdock` library (installed from Git at the `v2` tag) for types, GUIDs and checking.
+- **The `deckdock-1.md` spec** gains a section "Writing your own compiler". It sets the obligations there: stable GUIDs, permanent `deck.id`, editions and card ids, and `deckdock check` must pass.
+- **Unchanged:** the format, the future hub and the future add-on.

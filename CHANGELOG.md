@@ -13,7 +13,7 @@ Each line names the part it concerns:
 - **Add-on**: the Engrami add-on for Anki ([AnkiWeb 33416300](https://ankiweb.net/shared/info/33416300)).
 
 The site, [engrami.app](https://engrami.app), lives in
-[engrami-hub](https://github.com/NayanChauveau/engrami-hub); the « Hub » notes list the changes
+[engrami-hub](https://github.com/NayanChauveau/engrami-hub); the "Hub" notes list the changes
 there that matter to users.
 
 ## [Unreleased]
@@ -131,10 +131,10 @@ Add-on only; the library stays at 0.6.0.
 ### Hub (engrami.app), 30 November – 2 December
 
 - The site moves to engrami.app. ([hub #5](https://github.com/NayanChauveau/engrami-hub/pull/5))
-- « Follow in Anki » on each deck page, a « My followed decks » page and a list of connected
+- "Follow in Anki" on each deck page, a "My followed decks" page and a list of connected
   Ankis. ([hub #3](https://github.com/NayanChauveau/engrami-hub/pull/3),
   [#4](https://github.com/NayanChauveau/engrami-hub/pull/4))
-- A learner guide, « Using Engrami », and clearer follow steps on the deck page.
+- A learner guide, "Using Engrami", and clearer follow steps on the deck page.
   ([hub #10](https://github.com/NayanChauveau/engrami-hub/pull/10))
 
 ## [0.3.0] - 2026-11-26
