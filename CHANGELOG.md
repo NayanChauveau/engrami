@@ -18,7 +18,12 @@ there that matter to users.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Hub:** Audience measurement: the journey from a deck page to a connected Anki (follow
+  clicked, deck followed, add-on opened, Anki connected) and deck creation are counted in Umami
+  as bare events, with no cookie and no personal data.
+  ([hub #55](https://github.com/NayanChauveau/engrami-hub/pull/55))
 
 ## [0.7.0] - 2026-12-30
 
