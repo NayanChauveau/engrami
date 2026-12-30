@@ -9,6 +9,7 @@ import tarfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -29,10 +30,16 @@ class Hub:
         hub = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.do_POST()
+
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", 0))
+                path, _, query = self.path.partition("?")
                 hub.requests.append({
-                    "path": self.path,
+                    "method": self.command,
+                    "path": path,
+                    "query": query,
                     "auth": self.headers.get("Authorization"),
                     "ctype": self.headers.get("Content-Type"),
                     "body": self.rfile.read(length),
@@ -43,11 +50,17 @@ class Hub:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                status, body = hub.routes.get(self.path, (hub.status, hub.body))
+                # A route is (status, body[, headers]), or a list of them answered in turn.
+                route = hub.routes.get(path, (hub.status, hub.body))
+                if isinstance(route, list):
+                    route = route.pop(0) if len(route) > 1 else route[0]
+                status, body, headers = (tuple(route) + ({},))[:3]
                 data = json.dumps(body).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                for name, value in headers.items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -80,8 +93,8 @@ def dist(tmp_path):
     return tmp_path
 
 
-def run(dist, hub_url, token=TOKEN):
-    env = {"ENGRAMI_PATH": str(dist)}
+def run(dist, hub_url, token=TOKEN, **extra):
+    env = {"ENGRAMI_PATH": str(dist), **extra}
     if hub_url is not None:
         env["ENGRAMI_HUB_URL"] = hub_url
     if token is not None:
@@ -282,3 +295,217 @@ def test_publish_falls_back_to_full_archives_on_an_old_hub(hub, tmp_path):
     for r in hub.requests[1:]:
         assert archive_names(r["body"]) == ["deck.json", "media/x.png"]
     assert "media:" not in result.stdout
+
+
+# --- Trusted publishing: a GitHub OIDC token exchanged for a short-lived ens_ token -------------
+
+JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOm9jdG8tYXV0aG9yL3ZlcmJzLWRlY2sifQ.c2lnbmF0dXJl"
+REQUEST_TOKEN = "oidc-request-token-value"
+ENS = "ens_" + "A" * 43
+GUIDANCE = (
+    "No credentials to publish: link this repository on Engrami and grant the publish job "
+    "id-token: write, or set ENGRAMI_TOKEN."
+)
+NOT_LINKED = {"status": "rejected", "errors": [{
+    "where": "deck",
+    "message": "This repository is not linked to the deck demo-deck on Engrami: "
+    "link it from your author space.",
+}]}
+
+
+def deck_dist(tmp_path, ids=("demo-deck", "demo-deck")):
+    for edition, deck_id in zip(("en", "fr"), ids):
+        (tmp_path / edition).mkdir(parents=True)
+        (tmp_path / edition / "deck.json").write_text(
+            json.dumps({"format": "engrami/1", "deck": {"id": deck_id, "edition": edition}})
+        )
+    return tmp_path
+
+
+def oidc_env(hub):
+    return {
+        "ACTIONS_ID_TOKEN_REQUEST_URL": f"{hub.url}/oidc?api-version=2.0",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": REQUEST_TOKEN,
+        "GITHUB_ACTIONS": "true",
+    }
+
+
+def trusted_hub(hub, exchange=None):
+    hub.routes = {
+        "/oidc": (200, {"value": JWT}),
+        "/api/publish-token": exchange if exchange is not None else (200, {
+            "token": ENS,
+            "expiresAt": "2026-12-29T12:00:00.000Z",
+            "deck": "octo-author/demo-deck",
+            "repository": "octo-author/verbs-deck",
+        }),
+    }
+    return hub
+
+
+def paths(hub):
+    return [r["path"] for r in hub.requests]
+
+
+def test_oidc_exchange_then_publish_with_ens_token(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    trusted_hub(hub)
+    result = run(dist, hub.url + "/", **oidc_env(hub))  # ENGRAMI_TOKEN set too: OIDC wins
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert paths(hub) == ["/oidc", "/api/publish-token", "/api/publish/en", "/api/publish/fr"]
+    oidc, exchange, *publishes = hub.requests
+    assert oidc["method"] == "GET"
+    assert oidc["auth"] == f"Bearer {REQUEST_TOKEN}"
+    assert parse_qs(oidc["query"]) == {"api-version": ["2.0"], "audience": [hub.url]}
+    assert exchange["method"] == "POST"
+    assert exchange["auth"] is None
+    assert exchange["ctype"] == "application/json"
+    assert json.loads(exchange["body"]) == {"oidc": JWT, "deck": "demo-deck"}
+    assert all(r["auth"] == f"Bearer {ENS}" for r in publishes)
+    lines = result.stdout.splitlines()
+    assert lines[0] == f"::add-mask::{ENS}"
+    assert "Publishing octo-author/demo-deck as verified from octo-author/verbs-deck" in lines
+    assert "::warning::" not in result.stdout and "::notice::" not in result.stdout
+
+
+def test_exchange_refused_falls_back_to_engrami_token_with_warning(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    trusted_hub(hub, (403, NOT_LINKED))
+    result = run(dist, hub.url, **oidc_env(hub))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert paths(hub) == ["/oidc", "/api/publish-token", "/api/publish/en", "/api/publish/fr"]
+    assert all(r["auth"] == f"Bearer {TOKEN}" for r in hub.requests[2:])
+    assert (
+        "::warning::Publishing with ENGRAMI_TOKEN: This repository is not linked to the deck "
+        "demo-deck on Engrami: link it from your author space."
+    ) in result.stdout.splitlines()
+    assert "::add-mask::" not in result.stdout
+
+
+def test_exchange_refused_without_token_fails_with_hub_errors(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    trusted_hub(hub, (403, NOT_LINKED))
+    result = run(dist, hub.url, token=None, **oidc_env(hub))
+    assert result.returncode == 1
+    assert paths(hub) == ["/oidc", "/api/publish-token"]
+    errors = [l for l in result.stdout.splitlines() if l.startswith("::error::")]
+    assert errors == [
+        "::error::deck: This repository is not linked to the deck demo-deck on Engrami: "
+        "link it from your author space."
+    ]
+
+
+def test_oidc_request_failing_falls_back_or_fails(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    trusted_hub(hub)
+    hub.routes["/oidc"] = (403, {"message": "no permission"})
+    fallback = run(dist, hub.url, **oidc_env(hub))
+    assert fallback.returncode == 0, fallback.stdout + fallback.stderr
+    assert "/api/publish-token" not in paths(hub)
+    assert any(
+        l.startswith("::warning::Publishing with ENGRAMI_TOKEN: ") and "OIDC" in l
+        for l in fallback.stdout.splitlines()
+    )
+    hub.requests.clear()
+    failed = run(dist, hub.url, token=None, **oidc_env(hub))
+    assert failed.returncode == 1
+    assert paths(hub) == ["/oidc"]
+    assert any(l.startswith("::error::oidc: ") for l in failed.stdout.splitlines())
+
+
+def test_no_oidc_uses_token_with_notice_in_actions(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    notice = (
+        "::notice::Link this repository on Engrami and grant id-token: write to publish "
+        "without a token."
+    )
+    in_actions = run(dist, hub.url, GITHUB_ACTIONS="true")
+    assert in_actions.returncode == 0, in_actions.stdout + in_actions.stderr
+    assert notice in in_actions.stdout.splitlines()
+    assert paths(hub) == ["/api/publish/en", "/api/publish/fr"]
+    assert all(r["auth"] == f"Bearer {TOKEN}" for r in hub.requests)
+    elsewhere = run(dist, hub.url)
+    assert elsewhere.returncode == 0
+    assert "::notice::" not in elsewhere.stdout
+
+
+def test_no_credentials_fails_with_guidance(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    result = run(dist, hub.url, token=None, GITHUB_ACTIONS="true")
+    assert result.returncode == 1
+    assert [l for l in result.stdout.splitlines() if l.startswith("::error::")] == [
+        f"::error::{GUIDANCE}"
+    ]
+    assert hub.requests == []
+
+
+def test_deck_input_is_sent_as_is(hub, tmp_path):
+    dist = deck_dist(tmp_path, ids=("demo-deck", "other-deck"))  # the input wins over deck.id
+    trusted_hub(hub)
+    result = run(dist, hub.url, token=None, ENGRAMI_DECK="octo-author/demo-deck", **oidc_env(hub))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(hub.requests[1]["body"]) == {"oidc": JWT, "deck": "octo-author/demo-deck"}
+
+
+def test_editions_with_different_deck_ids_fail_before_exchange(hub, tmp_path):
+    dist = deck_dist(tmp_path, ids=("demo-deck", "other-deck"))
+    trusted_hub(hub)
+    failed = run(dist, hub.url, token=None, **oidc_env(hub))
+    assert failed.returncode == 1
+    assert hub.requests == []  # neither the OIDC token nor the exchange was asked for
+    errors = [l for l in failed.stdout.splitlines() if l.startswith("::error::")]
+    assert len(errors) == 1 and errors[0].startswith("::error::deck: ")
+    assert "deck.id" in errors[0]
+    fallback = run(dist, hub.url, **oidc_env(hub))
+    assert fallback.returncode == 0, fallback.stdout + fallback.stderr
+    assert "/api/publish-token" not in paths(hub)
+    assert any(
+        l.startswith("::warning::Publishing with ENGRAMI_TOKEN: ") and "deck.id" in l
+        for l in fallback.stdout.splitlines()
+    )
+    assert all(r["auth"] == f"Bearer {TOKEN}" for r in hub.requests)
+
+
+def test_editions_with_unreadable_deck_json_fail_before_exchange(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    (dist / "fr" / "deck.json").write_text("{not json")
+    trusted_hub(hub)
+    result = run(dist, hub.url, token=None, **oidc_env(hub))
+    assert result.returncode == 1
+    assert hub.requests == []
+
+
+def test_exchange_retries_429_after_retry_after(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    busy = {"status": "rejected", "errors": [{"where": "rate", "message": "Too many exchanges."}]}
+    trusted_hub(hub)
+    ok = hub.routes["/api/publish-token"]
+    hub.routes["/api/publish-token"] = [(429, busy, {"Retry-After": "0"}), ok]
+    result = run(dist, hub.url, token=None, **oidc_env(hub))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert paths(hub) == [
+        "/oidc", "/api/publish-token", "/api/publish-token", "/api/publish/en", "/api/publish/fr",
+    ]
+    assert hub.requests[1]["body"] == hub.requests[2]["body"]
+
+
+def test_no_secret_in_output(hub, tmp_path):
+    dist = deck_dist(tmp_path)
+    outputs = []
+    trusted_hub(hub)
+    outputs.append(run(dist, hub.url, **oidc_env(hub)))  # verified
+    trusted_hub(hub, (401, {"status": "rejected", "errors": [{"where": "oidc", "message": "bad"}]}))
+    outputs.append(run(dist, hub.url, **oidc_env(hub)))  # fallback
+    outputs.append(run(dist, hub.url, token=None, **oidc_env(hub)))  # refused
+    trusted_hub(hub)
+    hub.routes["/oidc"] = (500, {"value": JWT})
+    outputs.append(run(dist, hub.url, **oidc_env(hub)))  # OIDC request failing
+    outputs.append(run(dist, hub.url, GITHUB_ACTIONS="true"))  # no OIDC
+    for r in outputs:
+        text = "\n".join(
+            l for l in (r.stdout + "\n" + r.stderr).splitlines()
+            if l != f"::add-mask::{ENS}"
+        )
+        for secret in (JWT, REQUEST_TOKEN, TOKEN, ENS):
+            assert secret not in text
+    assert outputs[0].stdout.splitlines()[0] == f"::add-mask::{ENS}"
