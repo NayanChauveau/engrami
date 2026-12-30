@@ -4,9 +4,14 @@
 The implementation is the library's `engrami.publish` (also behind `engrami publish`), imported
 from this checkout of the repository: nothing is installed, and only the standard library runs.
 
+Credentials: with `permissions: id-token: write`, GitHub's OIDC token (ACTIONS_ID_TOKEN_REQUEST_URL
+and ACTIONS_ID_TOKEN_REQUEST_TOKEN, set by the runner) is exchanged at the hub for a short-lived
+publish token, for a repository linked on Engrami; ENGRAMI_TOKEN is the fallback.
+
 Configuration comes from the environment (set by action.yml):
   ENGRAMI_HUB_URL  hub base URL (https, or http on localhost)
-  ENGRAMI_TOKEN    per-deck bearer token (never printed)
+  ENGRAMI_TOKEN    per-deck bearer token, optional with OIDC (never printed)
+  ENGRAMI_DECK     the `deck` input, <handle>/<deck-id> (default: the editions' deck.id)
   ENGRAMI_PATH     compiled dist folder (default: dist)
   ENGRAMI_MAX_BYTES  largest archive sent, in bytes (default: 104857600, the
                     hub's default upload limit); a larger one fails before sending

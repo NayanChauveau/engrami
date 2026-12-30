@@ -12,6 +12,10 @@ editions' `media[]` it does not hold yet (POST /api/publish-missing, the union o
 deduplicated by sha256), uploads only those (POST /api/publish-media, tar.gz chunks whose members
 are named by sha256), then publishes light editions: deck.json without the media the hub holds.
 A hub without these endpoints (404) gets full archives, as before.
+
+The bearer token comes from `acquire_token`: inside GitHub Actions with `id-token: write`, a GitHub
+OIDC token exchanged at <hub>/api/publish-token for a short-lived `ens_` token (verified
+publishing); otherwise, or when the hub refuses the exchange, ENGRAMI_TOKEN.
 """
 
 from __future__ import annotations  # the Action may run this with a runner's Python 3.9
@@ -75,6 +79,10 @@ def _plain(value: object) -> str:
 class Reporter(Protocol):
     def error(self, message: str) -> None: ...
     def warning(self, edition: str, message: str) -> None: ...
+    def warn(self, message: str) -> None: ...
+    def notice(self, message: str) -> None: ...
+    def info(self, message: str) -> None: ...
+    def mask(self, secret: str) -> None: ...
     def published(
         self, edition: str, status: str, version: str, notes: str
     ) -> None: ...
@@ -96,6 +104,18 @@ class GithubReporter:
     def warning(self, edition: str, message: str) -> None:
         print(f"::warning::{esc(edition)}: {esc(message)}")
 
+    def warn(self, message: str) -> None:
+        print(f"::warning::{esc(message)}")
+
+    def notice(self, message: str) -> None:
+        print(f"::notice::{esc(message)}")
+
+    def info(self, message: str) -> None:
+        print(esc(message))
+
+    def mask(self, secret: str) -> None:
+        print(f"::add-mask::{esc(secret)}")
+
     def published(self, edition: str, status: str, version: str, notes: str) -> None:
         print(f"{edition}: {esc(status)} (version {esc(version)}, {esc(notes)} notes)")
 
@@ -111,6 +131,19 @@ class TextReporter:
 
     def warning(self, edition: str, message: str) -> None:
         print(f"warning: {edition}: {_plain(message)}", file=sys.stderr)
+
+    def warn(self, message: str) -> None:
+        print(f"warning: {_plain(message)}", file=sys.stderr)
+
+    def notice(self, message: str) -> None:
+        print(f"note: {_plain(message)}", file=sys.stderr)
+
+    def info(self, message: str) -> None:
+        print(_plain(message))
+
+    def mask(self, secret: str) -> None:
+        # Only reached inside GitHub Actions (OIDC): the runner hides the value in its logs.
+        print(f"::add-mask::{esc(secret)}")
 
     def published(self, edition: str, status: str, version: str, notes: str) -> None:
         print(
@@ -130,6 +163,7 @@ class JsonReporter:
         self.editions: list[dict[str, object]] = []
         self._warnings: dict[str, list[str]] = {}
         self._media: dict[str, int] | None = None
+        self.messages: list[str] = []
 
     def error(self, message: str) -> None:
         self.ok = False
@@ -137,6 +171,19 @@ class JsonReporter:
 
     def warning(self, edition: str, message: str) -> None:
         self._warnings.setdefault(edition, []).append(message)
+
+    def warn(self, message: str) -> None:
+        self.messages.append(message)
+
+    def notice(self, message: str) -> None:
+        self.messages.append(message)
+
+    def info(self, message: str) -> None:
+        self.messages.append(message)
+
+    def mask(self, secret: str) -> None:
+        # stdout stays one JSON document; the runner reads workflow commands on stderr too.
+        print(f"::add-mask::{esc(secret)}", file=sys.stderr)
 
     def published(self, edition: str, status: str, version: str, notes: str) -> None:
         self.editions.append(
@@ -160,6 +207,8 @@ class JsonReporter:
         }
         if self._media is not None:
             report["media"] = self._media
+        if self.messages:
+            report["messages"] = self.messages
         return report
 
 
@@ -209,15 +258,14 @@ def check_hub_url(hub_url: str) -> str | None:
 
 
 def post(
-    url: str, token: str, data: bytes, content_type: str = "application/gzip"
+    url: str, token: str | None, data: bytes, content_type: str = "application/gzip"
 ) -> tuple[int, bytes, str]:
-    """Return (status, body bytes, Retry-After header or ""). Never raises on HTTP errors."""
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
-    )
+    """Return (status, body bytes, Retry-After header or ""). Never raises on HTTP errors.
+    `token` None sends no Authorization header."""
+    headers = {"Content-Type": content_type}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=data, method="POST", headers=headers)
     try:
         response = cast(
             urllib.response.addinfourl, _OPENER.open(req, timeout=POST_TIMEOUT)
@@ -236,7 +284,7 @@ def _retry_delay(header: str) -> int:
 
 
 def send(
-    url: str, token: str, data: bytes, content_type: str = "application/gzip"
+    url: str, token: str | None, data: bytes, content_type: str = "application/gzip"
 ) -> tuple[int, dict[str, object] | None]:
     """POST, retrying 429 and 503 after Retry-After; (status, JSON object body or None)."""
     waited = 0
@@ -526,6 +574,190 @@ def _publish_editions(
             return 0
 
 
+OIDC_TIMEOUT = 30
+
+NO_CREDENTIALS = (
+    "No credentials to publish: link this repository on Engrami and grant the publish job "
+    "id-token: write, or set ENGRAMI_TOKEN."
+)
+TOKEN_REQUIRED = "ENGRAMI_TOKEN is required for the publish command."
+LINK_NOTICE = "Link this repository on Engrami and grant id-token: write to publish without a token."
+
+
+class OidcError(Exception):
+    """GitHub gave no OIDC token; the message never holds a token."""
+
+
+class _Refusal(Exception):
+    """No verified token: (where, message) pairs to report or to repeat in the warning."""
+
+    def __init__(self, problems: list[tuple[str, str]]) -> None:
+        super().__init__("refused")
+        self.problems: list[tuple[str, str]] = problems
+
+
+def oidc_available(env: Mapping[str, str]) -> bool:
+    """The job may ask GitHub for an OIDC token (`permissions: id-token: write`)."""
+    return bool(
+        env.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+        and env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    )
+
+
+def hub_origin(base: str) -> str:
+    """`scheme://host[:port]` of the hub URL, as the hub computes its own origin (the OIDC
+    audience): lowercase, default port left out."""
+    parts = urllib.parse.urlsplit(base)
+    scheme = parts.scheme.lower()
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    port = parts.port
+    if port is not None and (scheme, port) not in (("https", 443), ("http", 80)):
+        host = f"{host}:{port}"
+    return f"{scheme}://{host}"
+
+
+def request_oidc_token(env: Mapping[str, str], audience: str) -> str:
+    """A GitHub OIDC token (JWT) for `audience`. Raises OidcError."""
+    url = env["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    separator = "&" if "?" in url else "?"
+    req = urllib.request.Request(
+        f"{url}{separator}audience={urllib.parse.quote(audience, safe='')}",
+        method="GET",
+        headers={
+            "Authorization": f"Bearer {env['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        response = cast(
+            urllib.response.addinfourl, _OPENER.open(req, timeout=OIDC_TIMEOUT)
+        )
+        with response:
+            raw = response.read()
+    except urllib.error.HTTPError as err:
+        raise OidcError(f"GitHub answered HTTP {err.code}") from None
+    except (urllib.error.URLError, OSError) as err:
+        reason = cast(object, getattr(err, "reason", err))
+        raise OidcError(
+            f"could not reach GitHub's token service ({type(reason).__name__})"
+        ) from None
+    try:
+        parsed = cast(object, json.loads(raw))
+    except ValueError:
+        parsed = None
+    value = (
+        cast(dict[str, object], parsed).get("value")
+        if isinstance(parsed, dict)
+        else None
+    )
+    if not isinstance(value, str) or not value:
+        raise OidcError("GitHub's answer holds no token")
+    return value
+
+
+def deck_id_of(editions: list[Path]) -> str | None:
+    """The `deck.id` all editions share; None when they disagree or one cannot be read."""
+    ids: set[str] = set()
+    for edition_dir in editions:
+        try:
+            parsed = cast(object, json.loads((edition_dir / "deck.json").read_bytes()))
+        except (OSError, ValueError):
+            return None
+        deck = (
+            cast(dict[str, object], parsed).get("deck")
+            if isinstance(parsed, dict)
+            else None
+        )
+        deck_id = (
+            cast(dict[str, object], deck).get("id") if isinstance(deck, dict) else None
+        )
+        if not isinstance(deck_id, str) or not deck_id:
+            return None
+        ids.add(deck_id)
+    return ids.pop() if len(ids) == 1 else None
+
+
+def exchange(base: str, jwt: str, deck: str) -> tuple[int, dict[str, object] | None]:
+    """POST the OIDC token to <hub>/api/publish-token (no Authorization), retrying 429 and 503
+    as every other request; (status, JSON object body or None)."""
+    payload = json.dumps({"oidc": jwt, "deck": deck}).encode()
+    return send(f"{base}/api/publish-token", None, payload, "application/json")
+
+
+def _verified_token(
+    env: Mapping[str, str], base: str, editions: list[Path]
+) -> tuple[str, str, str]:
+    """(ens_ token, deck, repository) from the hub, or raises _Refusal."""
+    deck = env_value(env, "DECK") or deck_id_of(editions)
+    if not deck:
+        raise _Refusal(
+            [
+                (
+                    "deck",
+                    "Cannot tell which deck to publish: the editions' deck.json do not all "
+                    + "carry the same deck.id, or one cannot be read.",
+                )
+            ]
+        )
+    try:
+        jwt = request_oidc_token(env, hub_origin(base))
+    except OidcError as err:
+        raise _Refusal(
+            [("oidc", f"Could not get a GitHub OIDC token: {err}.")]
+        ) from None
+    try:
+        status, body = exchange(base, jwt, deck)
+    except (urllib.error.URLError, OSError) as err:
+        reason = cast(object, getattr(err, "reason", err))
+        raise _Refusal(
+            [("publish-token", f"could not reach the hub ({type(reason).__name__}).")]
+        ) from None
+    token = body.get("token") if body is not None and status == 200 else None
+    if not isinstance(token, str) or not token:
+        problems = [
+            (str(e.get("where", "publish-token")), str(e.get("message", "")))
+            for e in _errors(body)
+        ]
+        raise _Refusal(
+            problems or [("publish-token", f"hub responded with HTTP {status}")]
+        )
+    assert body is not None
+    return token, str(body.get("deck", deck)), str(body.get("repository", "?"))
+
+
+def acquire_token(
+    env: Mapping[str, str], base: str, editions: list[Path], reporter: Reporter
+) -> str | None:
+    """The bearer token to publish with: a verified `ens_` token when GitHub gives an OIDC token
+    and the hub accepts it, else ENGRAMI_TOKEN; None after reporting why there is none."""
+    token = env_value(env, "TOKEN")
+    if oidc_available(env):
+        try:
+            verified, deck, repository = _verified_token(env, base, editions)
+        except _Refusal as refusal:
+            if token:
+                reporter.warn(
+                    "Publishing with ENGRAMI_TOKEN: "
+                    + " ".join(message for _, message in refusal.problems)
+                )
+                return token
+            for where, message in refusal.problems:
+                reporter.error(f"{where}: {message}")
+            return None
+        reporter.mask(verified)
+        reporter.info(f"Publishing {deck} as verified from {repository}")
+        return verified
+    in_actions = env.get("GITHUB_ACTIONS") == "true"
+    if token:
+        if in_actions:
+            reporter.notice(LINK_NOTICE)
+        return token
+    reporter.error(NO_CREDENTIALS if in_actions else TOKEN_REQUIRED)
+    return None
+
+
 def editions_in(dist: Path) -> list[Path]:
     if not dist.is_dir():
         return []
@@ -535,17 +767,18 @@ def editions_in(dist: Path) -> list[Path]:
 def publish_dist(
     dist: Path,
     hub_url: str,
-    token: str,
+    token: str = "",
     *,
     reporter: Reporter,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    env: Mapping[str, str] | None = None,
 ) -> int:
-    """Publish every edition of `dist`: 0 if all were published, 1 otherwise."""
+    """Publish every edition of `dist`: 0 if all were published, 1 otherwise.
+
+    `token` is ENGRAMI_TOKEN (may be empty); `env` (default: the process environment) gives the
+    GitHub Actions variables that `acquire_token` reads."""
     if not hub_url:
         reporter.error("hub-url is required for the publish command.")
-        return 1
-    if not token:
-        reporter.error("ENGRAMI_TOKEN is required for the publish command.")
         return 1
     problem = check_hub_url(hub_url)
     if problem:
@@ -555,7 +788,18 @@ def publish_dist(
     if not editions:
         reporter.error(f"No edition found in {dist} (expected <edition>/deck.json).")
         return 1
-    return _publish_editions(hub_url.rstrip("/"), token, editions, reporter, max_bytes)
+    base = hub_url.rstrip("/")
+    credentials = {
+        k: v
+        for k, v in (os.environ if env is None else env).items()
+        if k not in ("ENGRAMI_TOKEN", "DECKDOCK_TOKEN")
+    }
+    if token:
+        credentials["ENGRAMI_TOKEN"] = token
+    bearer = acquire_token(credentials, base, editions, reporter)
+    if bearer is None:
+        return 1
+    return _publish_editions(base, bearer, editions, reporter, max_bytes)
 
 
 def parse_max_bytes(raw: str) -> int | None:
@@ -574,7 +818,8 @@ def env_value(env: Mapping[str, str], suffix: str) -> str:
 
 
 def main_from_env(env: Mapping[str, str] = os.environ) -> int:
-    """The Action's entry point: ENGRAMI_HUB_URL, ENGRAMI_TOKEN, ENGRAMI_PATH, ENGRAMI_MAX_BYTES."""
+    """The Action's entry point: ENGRAMI_HUB_URL, ENGRAMI_TOKEN (optional with OIDC),
+    ENGRAMI_DECK (optional), ENGRAMI_PATH, ENGRAMI_MAX_BYTES."""
     reporter = GithubReporter()
     hub_url = env_value(env, "HUB_URL").strip()
     token = env_value(env, "TOKEN")
@@ -582,9 +827,6 @@ def main_from_env(env: Mapping[str, str] = os.environ) -> int:
     raw_max = env_value(env, "MAX_BYTES")
     if not hub_url:
         reporter.error("hub-url is required for the publish command.")
-        return 1
-    if not token:
-        reporter.error("ENGRAMI_TOKEN is required for the publish command.")
         return 1
     problem = check_hub_url(hub_url)
     if problem:
@@ -596,4 +838,6 @@ def main_from_env(env: Mapping[str, str] = os.environ) -> int:
             f"max-bytes must be a positive number of bytes, not {raw_max.strip()!r}."
         )
         return 1
-    return publish_dist(dist, hub_url, token, reporter=reporter, max_bytes=max_bytes)
+    return publish_dist(
+        dist, hub_url, token, reporter=reporter, max_bytes=max_bytes, env=env
+    )

@@ -15,7 +15,11 @@ inputs:
     required: false
     default: dist
   hub-url:
-    description: "Base URL of the Engrami hub. Required for publish (the ENGRAMI_TOKEN environment variable is required too)."
+    description: "Base URL of the Engrami hub. Required for publish. The job publishes with a GitHub OIDC token when it has id-token: write and the repository is linked on Engrami; otherwise with the ENGRAMI_TOKEN environment variable."
+    required: false
+    default: ""
+  deck:
+    description: "publish only, optional: the deck to publish, as <handle>/<deck-id>. Only needed when the repository is linked to decks of several authors with the same deck id; empty means the deck.id of the editions."
     required: false
     default: ""
   max-bytes:
@@ -38,6 +42,7 @@ runs:
         DD_COMMAND: ${{ inputs.command }}
         DD_PATH: ${{ inputs.path }}
         DD_HUB_URL: ${{ inputs.hub-url }}
+        DD_DECK: ${{ inputs.deck }}
         DD_MAX_BYTES: ${{ inputs.max-bytes }}
         DD_INPUT_REF: ${{ inputs.engrami-ref }}
         DD_ACTION_REF: ${{ github.action_ref }}
@@ -46,7 +51,7 @@ runs:
         set -euo pipefail
 
         if [ "$DD_COMMAND" = "publish" ]; then
-          ENGRAMI_HUB_URL="$DD_HUB_URL" ENGRAMI_PATH="$DD_PATH" ENGRAMI_MAX_BYTES="$DD_MAX_BYTES" python3 "$DD_ACTION_PATH/publish.py"
+          ENGRAMI_HUB_URL="$DD_HUB_URL" ENGRAMI_DECK="$DD_DECK" ENGRAMI_PATH="$DD_PATH" ENGRAMI_MAX_BYTES="$DD_MAX_BYTES" python3 "$DD_ACTION_PATH/publish.py"
           exit $?
         fi
 

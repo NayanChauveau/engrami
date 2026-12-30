@@ -71,7 +71,14 @@ def dist(tmp_path: Path) -> Path:
 @pytest.fixture(autouse=True)
 def token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENGRAMI_TOKEN", TOKEN)
-    monkeypatch.delenv("ENGRAMI_HUB_URL", raising=False)
+    for name in (
+        "ENGRAMI_HUB_URL",
+        "ENGRAMI_DECK",
+        "GITHUB_ACTIONS",
+        "ACTIONS_ID_TOKEN_REQUEST_URL",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_cli_publishes_each_edition_and_prints_plain_text(
@@ -111,6 +118,20 @@ def test_cli_requires_token(
     monkeypatch.delenv("ENGRAMI_TOKEN")
     assert main(["publish", str(dist), "--hub", hub.url]) == 1
     assert "ENGRAMI_TOKEN" in capsys.readouterr().err
+    assert hub.requests == []
+
+
+def test_cli_publish_without_token_outside_actions_fails_as_before(
+    hub: Hub,
+    dist: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.delenv("ENGRAMI_TOKEN")
+    assert main(["publish", str(dist), "--hub", hub.url]) == 1
+    out = capsys.readouterr()
+    assert out.err == "error: ENGRAMI_TOKEN is required for the publish command.\n"
+    assert "::" not in out.out + out.err
     assert hub.requests == []
 
 

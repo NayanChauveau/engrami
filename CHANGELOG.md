@@ -18,7 +18,17 @@ there that matter to users.
 
 ## [Unreleased]
 
-Add-on 1.3.2, not yet on AnkiWeb; the library stays at 0.6.0.
+- **CLI, Action:** Publishing uses a GitHub OIDC token when the repository is linked on Engrami
+  and the publish job grants `id-token: write`: the hub records the deck's versions as verified
+  from that repository, and no secret is needed. `ENGRAMI_TOKEN` stays as a fallback. A new
+  `deck` input (`<handle>/<deck-id>`) settles a repository linked to several decks.
+- **CLI, Action:** The publishing guide and the Action's README now start from "link the
+  repository" instead of a token, and explain verified publishing: what the hub checks, branch
+  protection, the `deck` input and publishing without GitHub Actions with a token created on demand.
+
+## Add-on 1.3.2 - 2026-12-29
+
+Add-on only; the library stays at 0.6.0.
 
 - **Add-on:** Importing a release with CrowdAnki no longer splits a deck you follow on Engrami in
   two (a second "<name>_2" deck holding the imported cards). The deck Engrami installs now carries

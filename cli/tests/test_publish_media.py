@@ -157,9 +157,13 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return slept
 
 
-def run(dist: Path, hub: Hub, **kwargs: int) -> tuple[int, JsonReporter]:
+def run(
+    dist: Path, hub: Hub, max_bytes: int = publish.DEFAULT_MAX_BYTES
+) -> tuple[int, JsonReporter]:
     reporter = JsonReporter()
-    code = publish_dist(dist, hub.url, TOKEN, reporter=reporter, **kwargs)
+    code = publish_dist(
+        dist, hub.url, TOKEN, reporter=reporter, max_bytes=max_bytes, env={}
+    )
     return code, reporter
 
 
