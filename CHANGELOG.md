@@ -18,29 +18,43 @@ there that matter to users.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.7.0] - 2026-12-30
+
+### Added
+
 - **CLI, Action:** Publishing uses a GitHub OIDC token when the repository is linked on Engrami
   and the publish job grants `id-token: write`: the hub records the deck's versions as verified
   from that repository, and no secret is needed. `ENGRAMI_TOKEN` stays as a fallback. A new
   `deck` input (`<handle>/<deck-id>`) settles a repository linked to several decks.
+  ([#22](https://github.com/NayanChauveau/engrami/pull/22))
+
+### Changed
+
 - **CLI, Action:** The publishing guide and the Action's README now start from "link the
   repository" instead of a token, and explain verified publishing: what the hub checks, branch
   protection, the `deck` input and publishing without GitHub Actions with a token created on demand.
-- **Hub:** Suggest a fix: on the page of a deck whose author linked its GitHub repository, a
+  ([#22](https://github.com/NayanChauveau/engrami/pull/22))
+
+### Hub (engrami.app)
+
+- Suggest a fix: on the page of a deck whose author linked its GitHub repository, a
   signed-in learner finds a card by its question, proposes a correction to one field, and the
   author receives it as an issue in the deck's repository.
-  ([engrami-hub #46](https://github.com/NayanChauveau/engrami-hub/pull/46),
+  ([hub #46](https://github.com/NayanChauveau/engrami-hub/pull/46),
   [#48](https://github.com/NayanChauveau/engrami-hub/pull/48),
   [#50](https://github.com/NayanChauveau/engrami-hub/pull/50),
   [#51](https://github.com/NayanChauveau/engrami-hub/pull/51),
   [#52](https://github.com/NayanChauveau/engrami-hub/pull/52),
   [#53](https://github.com/NayanChauveau/engrami-hub/pull/53))
-- **Hub:** Verified publishing: authors link a deck to its repository from their author space;
+- Verified publishing: authors link a deck to its repository from their author space;
   versions published by that repository's GitHub Actions show "Verified source" and the commit on
   the deck's page. Unlinked decks no longer show "Source" and "Issues".
-  ([engrami-hub #54](https://github.com/NayanChauveau/engrami-hub/pull/54))
-- **Hub:** The guide's "Publish with GitHub" now has authors edit their deck locally, with an AI
+  ([hub #54](https://github.com/NayanChauveau/engrami-hub/pull/54))
+- The guide's "Publish with GitHub" now has authors edit their deck locally, with an AI
   coding agent or an editor such as VS Code.
-  ([engrami-hub #49](https://github.com/NayanChauveau/engrami-hub/pull/49))
+  ([hub #49](https://github.com/NayanChauveau/engrami-hub/pull/49))
 
 ## Add-on 1.3.2 - 2026-12-29
 
@@ -224,7 +238,8 @@ Add-on only; the library stays at 0.6.0.
 - **CLI:** A checker for compiled decks, and a first YAML compiler.
 - **Action:** A GitHub Action that validates, builds or checks a deck in CI.
 
-[Unreleased]: https://github.com/NayanChauveau/engrami/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/NayanChauveau/engrami/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/NayanChauveau/engrami/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/NayanChauveau/engrami/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/NayanChauveau/engrami/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/NayanChauveau/engrami/compare/v0.4.1...v0.4.2
