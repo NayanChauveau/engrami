@@ -24,6 +24,10 @@ there that matter to users.
   clicked, deck followed, add-on opened, Anki connected) and deck creation are counted in Umami
   as bare events, with no cookie and no personal data.
   ([hub #55](https://github.com/NayanChauveau/engrami-hub/pull/55))
+- **Hub:** Following a first deck takes fewer steps: from "Follow in Anki", the deck page guides
+  the account, the add-on (its code to copy) and connecting Anki as three checked steps; the
+  deck is followed as soon as the learner signs in and reaches Anki at its first sync.
+  ([hub #56](https://github.com/NayanChauveau/engrami-hub/pull/56))
 
 ## [0.7.0] - 2026-12-30
 
