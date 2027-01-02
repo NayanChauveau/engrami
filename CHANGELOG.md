@@ -28,6 +28,16 @@ there that matter to users.
   the account, the add-on (its code to copy) and connecting Anki as three checked steps; the
   deck is followed as soon as the learner signs in and reaches Anki at its first sync.
   ([hub #56](https://github.com/NayanChauveau/engrami-hub/pull/56))
+- **Hub:** The Engrami-specific code of the site (the decks module, its pages and texts, the
+  guide) is open source under AGPL-3.0-or-later; the files from the private site kit stay all
+  rights reserved. ([hub #57](https://github.com/NayanChauveau/engrami-hub/pull/57))
+
+### Security
+
+- **Hub:** The site's dependencies are updated for two published flaws, in js-yaml
+  (CVE-2026-162278) and ws (CVE-2026-162250 to 162253). Sessions no longer keep the visitor's
+  IP address, and the addresses already stored are erased.
+  ([hub #58](https://github.com/NayanChauveau/engrami-hub/pull/58))
 
 ## [0.7.0] - 2026-12-30
 
