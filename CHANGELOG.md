@@ -32,6 +32,13 @@ there that matter to users.
   guide) is open source under AGPL-3.0-or-later; the files from the private site kit stay all
   rights reserved. ([hub #57](https://github.com/NayanChauveau/engrami-hub/pull/57))
 
+### Security
+
+- **Hub:** The site's dependencies are updated for two published flaws, in js-yaml
+  (CVE-2026-162278) and ws (CVE-2026-162250 to 162253). Sessions no longer keep the visitor's
+  IP address, and the addresses already stored are erased.
+  ([hub #58](https://github.com/NayanChauveau/engrami-hub/pull/58))
+
 ## [0.7.0] - 2026-12-30
 
 ### Added
